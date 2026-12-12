@@ -121,7 +121,7 @@ internal static class WindowCheck
                     if (window.UpdateTitle.Text != "New version 1.10.0" || window.UpdateCaption.Text != "Update & restart")
                         throw new Exception("update language did not change");
                     if (runtime.Agent.View().Server != null || window.Apply.Content as string != "Save settings" ||
-                        window.TrayPanel.Connection.Text != "Not set up") throw new Exception("English before initial configuration");
+                        window.TrayPanel.AlertConnection.Text != "Not set up") throw new Exception("English before initial configuration");
                     window.ServerPort.Text = "invalid";
                     Click("Apply");
                     await Until(() => window.Notice.Text == "Enter a whole number for the port.", "English validation in the settings page");
@@ -144,7 +144,7 @@ internal static class WindowCheck
                     if (window.Auto.IsChecked != false || !window.AutoHelp.Text.Contains("无需登录")) throw new Exception("boot option default");
                     Capture("settings"); Click("Apply");
                     await Until(() => window.DevicesPage.IsVisible && window.SyncState.Text.Contains("等待主控") && !window.SavePort.IsEnabled &&
-                        window.TrayPanel.Connection.Text == "等待主控", "ordinary client waits in list and tray");
+                        window.TrayPanel.AlertConnection.Text == "等待主控", "ordinary client waits in list and tray");
                     Capture("waiting");
                     Click("SettingsNav");
                     await Until(() => window.MakeOwner.IsVisible, "manual designation is available on unassigned machine");
@@ -253,13 +253,60 @@ internal static class WindowCheck
                     window.WindowState = WindowState.Minimized;
                     await Until(() => !window.IsVisible && tray.Visible && runtime.Agent.View().Network == "FRP 已连接", "minimize keeps FRP and tray alive");
                     TrayClick(Forms.MouseButtons.Right);
-                    await Until(() => panel.IsVisible && panel.Connection.Text == "已连接" && panel.OnlineCount.Text == "2 台", "notification click opens live two-peer status panel");
+                    await Until(() => panel.Summary.IsVisible && panel.Connection.Text == "已连接" && panel.OnlineCount.Text == "2 台", "notification click opens live two-peer status panel");
                     var work = Forms.Screen.PrimaryScreen!.WorkingArea;
                     panel.ShowAt(new System.Drawing.Point(work.Left + work.Width / 2, work.Bottom));
+                    void CheckTrayEdge()
+                    {
+                        panel.UpdateLayout();
+                        var edge = panel.PointToScreen(new Point(0, panel.ActualHeight));
+                        if (Math.Abs(edge.Y - work.Bottom) > 2 || panel.ActualWidth > 301 || panel.OpenSettings.ActualWidth < 34)
+                            throw new Exception($"tray placement or sizing: {edge} work={work} width={panel.ActualWidth}");
+                    }
+                    void PreviewControllerLoss(string name)
+                    {
+                        var original = runtime.Agent.View();
+                        var client = original with
+                        {
+                            Settings = new("WORK-B"), Owner = false, Directory = "主控暂不可达，等待主控上线",
+                            Devices = original.Devices.Select(d => d with { Live = d.Self }).ToArray()
+                        };
+                        panel.UpdateStatus(TrayStatus.From(client));
+                        CheckTrayEdge();
+                        if (!panel.Alert.IsVisible || panel.AlertConnection.Text != Ui.L("TrayControllerLost") ||
+                            panel.AlertCount.Text != Ui.L("Unknown") || panel.Reason.Text != Ui.L("TrayRetry"))
+                            throw new Exception("registered client lost its controller");
+                        Capture(name, panel);
+                        panel.UpdateStatus(TrayStatus.From(original));
+                        CheckTrayEdge();
+                    }
+                    CheckTrayEdge();
+                    if (panel.ActualHeight > 195 || !tray.Text.Contains("WORK-A · 主控") || !tray.Text.EndsWith("2 台") ||
+                        !tray.Text.StartsWith("FRPDeskLink · 已连接"))
+                        throw new Exception("compact status and hover text");
+                    using (var image = tray.Icon!.ToBitmap())
+                    {
+                        var dot = image.GetPixel(image.Width * 3 / 4, image.Height * 3 / 4);
+                        var accent = ((TrayStatus)panel.DataContext).Accent.Color;
+                        if (dot.R != accent.R || dot.G != accent.G || dot.B != accent.B) throw new Exception("tray icon status color");
+                    }
                     Capture("tray-online", panel);
+                    PreviewControllerLoss("tray-controller-lost");
                     await Pick(LanguageChoice.English);
-                    if (panel.Connection.Text != "Connected" || panel.OnlineCount.Text != "2") throw new Exception("tray localization");
+                    if (panel.Connection.Text != "Connected" || panel.OnlineCount.Text != "2" ||
+                        !tray.Text.Contains("WORK-A · Controller") || !tray.Text.Contains("Other PCs online")) throw new Exception("tray localization");
                     Capture("tray-en", panel);
+                    PreviewControllerLoss("tray-controller-lost-en");
+                    panel.UpdateStatus(TrayStatus.From(runtime.Agent.View() with { Settings = new(new string('W', 48)) }));
+                    CheckTrayEdge();
+                    Capture("tray-long-name", panel);
+                    panel.ShowAt(new System.Drawing.Point(work.Right, work.Top));
+                    panel.UpdateStatus(TrayStatus.From(remote.View() with { Directory = Agent.RejoinRequested }));
+                    panel.UpdateLayout();
+                    var corner = panel.PointToScreen(new Point(panel.ActualWidth, 0));
+                    if (Math.Abs(corner.X - work.Right) > 2 || Math.Abs(corner.Y - work.Top) > 2 ||
+                        panel.Reason.ActualHeight < 30) throw new Exception("wrapped tray message at top right");
+                    Capture("tray-review-en", panel);
                     await Pick(LanguageChoice.Chinese);
                     await secondPeer.DisposeAsync();
                     await Until(() => panel.IsVisible && panel.OnlineCount.Text == "1 台", "open tray panel updates its count");

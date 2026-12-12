@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -13,6 +14,7 @@ public partial class MainWindow : Window
     private readonly DesktopRuntime runtime;
     private readonly IAgent agent;
     private readonly Forms.NotifyIcon tray;
+    private readonly Dictionary<System.Windows.Media.Color, Icon> trayIcons = new();
     internal TrayPanel TrayPanel { get; }
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private Snapshot data;
@@ -26,8 +28,9 @@ public partial class MainWindow : Window
         InitializeComponent();
         LanguagePicker.SelectedIndex = (int)Ui.Choice;
         TrayPanel = new TrayPanel();
-        var shellIcon = IconForTray();
-        tray = new Forms.NotifyIcon { Icon = shellIcon, Text = "FRPDeskLink", Visible = true };
+        tray = new Forms.NotifyIcon();
+        RefreshTray();
+        tray.Visible = true;
         tray.MouseClick += (_, e) =>
         {
             if (!exiting && e.Button is Forms.MouseButtons.Left or Forms.MouseButtons.Right)
@@ -47,13 +50,47 @@ public partial class MainWindow : Window
         };
         Closing += OnClosing; StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) Hide(); };
         Application.Current.SessionEnding += (_, _) => { exiting = true; updatesLifetime.Cancel(); clock.Stop(); tray.Visible = false; };
-        Closed += (_, _) => { tray.Dispose(); shellIcon.Dispose(); TrayPanel.CloseForExit(); };
+        Closed += (_, _) =>
+        {
+            tray.Dispose();
+            foreach (var icon in trayIcons.Values) icon.Dispose();
+            TrayPanel.CloseForExit();
+        };
     }
-    private static System.Drawing.Icon IconForTray()
+
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
+
+    private static Icon IconForTray(System.Windows.Media.Color accent)
     {
         using var source = Application.GetResourceStream(new Uri("/FRPDeskLink;component/Assets/tray.ico", UriKind.Relative)).Stream;
-        using var icon = new Icon(source, Forms.SystemInformation.SmallIconSize);
-        return (Icon)icon.Clone();
+        var size = Forms.SystemInformation.SmallIconSize;
+        using var icon = new Icon(source, size);
+        using var bitmap = new Bitmap(size.Width, size.Height);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.DrawIcon(icon, new Rectangle(System.Drawing.Point.Empty, size));
+            graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            int dot = (int)Math.Round(size.Width * .38);
+            int x = size.Width - dot - 1, y = size.Height - dot - 1;
+            using var edge = new SolidBrush(Color.FromArgb(32, 37, 50));
+            using var fill = new SolidBrush(Color.FromArgb(accent.R, accent.G, accent.B));
+            graphics.FillEllipse(edge, x - 1, y - 1, dot + 2, dot + 2);
+            graphics.FillEllipse(fill, x, y, dot, dot);
+        }
+        var handle = bitmap.GetHicon();
+        try { using var marked = System.Drawing.Icon.FromHandle(handle); return (Icon)marked.Clone(); }
+        finally { DestroyIcon(handle); }
+    }
+
+    private void RefreshTray()
+    {
+        var status = TrayStatus.From(data);
+        if (TrayPanel.DataContext is TrayStatus previous && previous == status) return;
+        var color = status.Accent.Color;
+        if (!trayIcons.TryGetValue(color, out var icon)) trayIcons[color] = icon = IconForTray(color);
+        tray.Icon = icon;
+        tray.Text = status.HoverText();
+        TrayPanel.UpdateStatus(status);
     }
     internal void Start()
     {
@@ -123,10 +160,7 @@ public partial class MainWindow : Window
         }
         if (changed || data.OwnerId != next.OwnerId || data.Removed != next.Removed) ShowRole(next);
         data = next; LocalName.Text = data.Settings.Name; Network.Text = Ui.Message(data.Network); SyncState.Text = Ui.Message(data.Directory);
-        int online = data.Devices.Count(d => !d.Self && d.Live);
-        bool unknown = data.Network != "FRP 已连接" || data.WaitingForRegistration || data.Directory.Contains("暂不可") && online == 0;
-        TrayPanel.UpdateStatus(data, online, unknown);
-        string title = $"FRPDeskLink · {data.Settings.Name} · {Network.Text}"; tray.Text = title[..Math.Min(63, title.Length)];
+        RefreshTray();
         if (changed)
         {
             string? id = selected?.Id; var previous = selected; switching = true;

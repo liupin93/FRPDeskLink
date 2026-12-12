@@ -99,7 +99,13 @@ For example, A is connected to B when A changes C's port from 7003 to 7004. Only
 
 ## Tray and exit
 
-Minimize or close the window to keep the app in the tray. Click or right-click the blue monitor icon to see local status and the number of other PCs online. Choose **Open FRPDeskLink**, **Settings** or **Exit and stop connections**. Press Esc or click outside to dismiss the panel. Double-click the icon to open the main window. Explicit exit releases the local listeners and stops the frpc processes managed by the app.
+Minimize or close the window to keep connections running in the tray. Hover over the monitor icon to see this PC’s name, role, connection status and the number of other PCs online. Click or right-click to open the panel. The gear in the upper right opens **Settings**. Use the bottom row to open FRPDeskLink or select **Exit**. Double-click the tray icon to open the main window directly. Press Esc or click outside to dismiss the panel.
+
+The dot on the icon matches the status text in the panel. Green means connected, blue means connecting and gray means setup is pending. For amber or red, open the panel for details. For example, if a registered client is still connected to FRP but cannot reach the controller, the panel shows **Controller unavailable** and explains that the app is retrying.
+
+The count excludes this PC. When the controller is unavailable, the panel still counts other PCs it can reach. **Unknown** means the app cannot confirm the count. **0** means it has confirmed that no other PCs are online.
+
+Selecting **Exit** releases local listeners, disconnects active sessions and stops the frpc processes managed by the app.
 
 ## Remove or readmit a device
 

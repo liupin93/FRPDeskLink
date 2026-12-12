@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.7.2 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-v1.7.2-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.7.3 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-v1.7.3-win-x64.zip?raw=true)**
 
 Extract the ZIP and run `FRPDeskLink.exe`. The package includes `frpc.exe` and the .NET desktop runtime.
 
@@ -26,7 +26,7 @@ Share the server token only with trusted devices. Desktop sharing is off by defa
 
 - **Language** follows the Windows display language on first launch. Chinese locales use Simplified Chinese. The fallback is English. A selection in **Settings → 语言 / Language** takes effect immediately.
 - **Ports** stay with each device identity. The controller checks for conflicts before a change. You can also adjust a mapping on the connecting PC alone.
-- **Tray** mode keeps connections active when you minimize or close the window. Exiting stops the connections and frpc processes managed by the app.
+- **Tray** mode keeps connections active when you minimize or close the window. Hover over the icon for local status and the number of other PCs online. Click for details or settings. Exiting stops the connections and frpc processes managed by the app.
 - **Start at boot** optionally uses Windows Task Scheduler to connect before sign-in. The app installs no Windows service.
 
 The [user guide](docs/UserGuide.en.md) covers offline controllers, removal and readmission, port changes, upgrades, local data and troubleshooting. If you use a boot task, read the upgrade steps first. The task runs a separate copy of the program.

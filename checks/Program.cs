@@ -243,6 +243,8 @@ internal static partial class Checks
             await Wait("enrolled C alone keeps its assigned port and A's identity", () =>
                 pending.View().Network == "FRP 已连接" && pending.View().Directory.Contains("等待主控") &&
                 pending.View().OwnerId == originalOwner && !pending.View().Owner && pending.View().Devices[0].Port == start + 3);
+            Must(TrayStatus.From(pending.View()) is { Label: "主控暂不可达", Count: "未知" },
+                "tray distinguishes an isolated registered client from a new registration");
             await Close(pending);
             a = New("A"); b = New("B");
             await Wait("manual registrar and existing member resume", () => a.View().Directory == "本机是主控" &&
@@ -302,11 +304,14 @@ internal static partial class Checks
             using (var persisted = await OpenMapped(start + 15, 0x41, "127.0.0.2")) { }
             var aid = a.Id; await Close(a);
             await Wait("cached peers while registrar offline", () => b.View().Devices.Length == 3 && b.View().Directory.Contains("暂不可"), () => Info(b));
+            await Wait("tray keeps the other confirmed peer while the controller is down", () =>
+                TrayStatus.From(b.View()) is { Label: "主控暂不可达", Count: "1 台" }, () => Info(b));
             var offline = await c.TestDesktop(b.Id); Must(offline.Ok, "cached peer STCP usable without registrar " + offline.Message);
             a = New("A"); await Wait("registrar recovery", () => a.Id == aid && a.View().Owner && a.View().Network == "FRP 已连接");
             using var active = await OpenMapped(ab.Port, 0x42, "127.0.0.3");
             var removal = await a.Execute(new("remove", c.Id)); Must(removal.Ok, "remove registered machine");
             await Wait("revocation reaches third machine and other peer", () => c.View().Removed && b.View().Devices.All(x => x.Id != c.Id), () => Info(c) + " / " + Info(b));
+            Must(TrayStatus.From(c.View()) is { Label: "已移除", Count: "未知" }, "tray reflects client removal");
             var deny = await c.Execute(new("connect", b.Id)); Must(!deny.Ok, "revoked client denied");
             using (var timeout = new CancellationTokenSource(4000))
             {

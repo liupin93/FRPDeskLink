@@ -35,9 +35,34 @@ internal static partial class Checks
             "localized protocol messages preserve names and ports");
         CheckTranslations(workspace);
         CheckErrorLanguages(directory);
+        CheckTrayMessages();
         Storage.ClearProfile(directory, () => { });
         Must(!Directory.Exists(directory), "profile cleanup clears preference");
         Ui.Use(LanguageChoice.Chinese);
+    }
+
+    private static void CheckTrayMessages()
+    {
+        DeviceRow local = new("A", "WORK-A", true, true, 7001, 7001, "在线", "未发布", "", true, PortUpdateStatus.None);
+        Snapshot view = new("A", new(local.Name), new("localhost", 7000, ""), "FRP 已连接", "本机是主控", true, false, [local], [], "A");
+        foreach (var choice in new[] { LanguageChoice.English, LanguageChoice.Chinese })
+        {
+            Ui.Use(choice);
+            var ready = TrayStatus.From(view);
+            var sharing = TrayStatus.From(view with { Settings = new(local.Name, Publish: true) });
+            var login = TrayStatus.From(view with { Network = "FRP 认证失败，请核对服务器令牌" });
+            var review = TrayStatus.From(view with { Owner = false, Directory = Agent.RejoinRequested, Devices = [local with { Port = 0 }] });
+            Must(ready.Label == Ui.L("Connected") && ready.Count == Ui.L("Count", 0) && ready.Detail == "" &&
+                sharing.Label == Ui.L("TrayShareFailed") && sharing.Accent != ready.Accent &&
+                login.Label == Ui.L("TrayAuth") && login.Detail == Ui.L("TrayCheckToken") && login.Count == Ui.L("Unknown") &&
+                review.Label == Ui.L("TrayReview") && review.Detail == Ui.Message(Agent.RejoinRequested),
+                "tray distinguishes zero peers, sharing, authentication and review " + choice);
+            var lost = TrayStatus.From(view with { Network = "后台连接中断", Directory = "未收到后台响应，请重新打开程序",
+                Settings = new(string.Concat(Enumerable.Repeat("💻", 24))) });
+            string text = lost.HoverText();
+            Must(text.Length <= 127 && text.Contains(lost.Role) && text.Contains(lost.Label) && text.EndsWith(lost.Count) &&
+                string.Concat(text.EnumerateRunes()) == text, "long Unicode tray identity preserves status and count " + choice);
+        }
     }
 
     private static void CheckTranslations(string workspace)
