@@ -87,6 +87,8 @@ internal static class Program
         main.Start();
         if (update != Guid.Empty)
             app.Dispatcher.BeginInvoke(() => _ = main.FinishUpdate(update, restored, requireOnline, checkBoot));
+        else if (UpdateInstall.Portable)
+            UpdatePackage.MigrateLicenses(AppContext.BaseDirectory);
         app.Run(); shutdown.Cancel(); return 0;
     }
 }

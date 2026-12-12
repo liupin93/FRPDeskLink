@@ -26,15 +26,18 @@ internal static partial class Checks
                 var sha = gitee && Conflict ? new string('a', 40) : Blob(new MemoryStream(Data));
                 string json = JsonSerializer.Serialize(new object[]
                 {
-                    new { name = $"FRPDeskLink-{version}-win-x64.zip", type = "file", sha, size = gitee ? (int?)null : Data.Length, download_url = "https://invalid.invalid/" },
-                    new { name = "FRPDeskLink-1.9.1-win-x64.zip", type = "file", sha },
+                    new { name = $"FRPDeskLink-v{version}-win-x64.zip", type = "file", sha, size = gitee ? (int?)null : Data.Length, download_url = "https://invalid.invalid/" },
+                    new { name = "FRPDeskLink-v1.9.1-win-x64.zip", type = "file", sha },
+                    new { name = "FRPDeskLink-99.0.0-win-x64.zip", type = "file", sha },
                     new { name = "FRPDeskLink-90.0.0-linux-x64.zip", type = "file", sha },
-                    new { name = "../FRPDeskLink-99.9.9-win-x64.zip", type = "file", sha },
-                    new { name = "FRPDeskLink-9.9.9-win-x64.zip", type = "file", sha = "bad" }
+                    new { name = "../FRPDeskLink-v99.9.9-win-x64.zip", type = "file", sha },
+                    new { name = "FRPDeskLink-v9.9.9-win-x64.zip", type = "file", sha = "bad" }
                 });
                 return new(HttpStatusCode.OK) { Content = new StringContent(json) };
             }
             if (!gitee && uri.Host != "raw.githubusercontent.com" || uri.Scheme != "https") throw new Exception("untrusted address");
+            if (!uri.AbsolutePath.EndsWith("/dist/FRPDeskLink-v1.10.0-win-x64.zip", StringComparison.Ordinal))
+                throw new Exception("incorrect update archive name");
             if (gitee && GiteeLogin) return new(HttpStatusCode.Forbidden);
             if (request.Headers.Range != null)
             {
@@ -136,7 +139,9 @@ internal static partial class Checks
         try { await feed.Download(release, download, progress, stop.Token); throw new Exception("ignored cancellation"); }
         catch (OperationCanceledException) { Must(!File.Exists(download), "cancelled update leaves no output"); }
 
-        string zip = Path.Combine(workspace, "dist", $"FRPDeskLink-{UpdateFeed.Current}-win-x64.zip");
+        CheckLicenseMigration(Path.Combine(root, "notices"));
+        string zip = Path.Combine(workspace, "dist", UpdateRelease.ArchiveName(UpdateFeed.Current));
+        if (UpdateFeed.Current == new Version(1, 7, 2)) CheckLegacyBridge(workspace, zip);
         string hash = Blob(File.OpenRead(zip));
         var package = new UpdatePackage(root, Guid.NewGuid());
         package.Create();
@@ -153,7 +158,8 @@ internal static partial class Checks
             catch (IOException) { package.Restore(); }
         }
         Must(File.ReadAllText(package.Installed) == "old app" && File.ReadAllText(Path.Combine(root, "LICENSE")) == "old license"
-            && !File.Exists(Path.Combine(root, "frpc.exe")), "failed replacement rolls back earlier files");
+            && !File.Exists(Path.Combine(root, "frpc.exe")) && !Directory.Exists(Path.Combine(root, "licenses")),
+            "failed replacement rolls back earlier files and the license directory");
         package.Clean();
         package = new UpdatePackage(root, Guid.NewGuid());
         package.Create();
@@ -167,6 +173,8 @@ internal static partial class Checks
         }
         Must(File.Exists(package.Installed) && new FileInfo(package.Installed).Length > 7, "temporary sharing violation clears during install");
         Must(File.Exists(Path.Combine(root, "frpc.exe")) && File.ReadAllText(unrelated) == "user", "install preserves unrelated files");
+        Must(Directory.GetFiles(Path.Combine(root, "licenses")).Length == 4 && !Directory.Exists(Path.Combine(root, "许可证")),
+            "new updater installs only English license paths");
         package.Restore();
         Must(File.ReadAllText(package.Installed) == "old app", "startup failure restores old app");
         package.Clean();
@@ -188,5 +196,53 @@ internal static partial class Checks
         catch (InvalidDataException) { Must(File.ReadAllText(package.Installed) == "old app", "wrong version rejected before replacement"); }
         package.Clean();
         return 0;
+    }
+
+    private static void CheckLegacyBridge(string workspace, string release)
+    {
+        string bridge = Path.Combine(workspace, "dist", "FRPDeskLink-1.7.2-win-x64.zip");
+        using var input = File.OpenRead(bridge);
+        ReleaseProof.VerifyArchive(input, UpdateFeed.Current, CancellationToken.None);
+        using var old = new ZipArchive(input, ZipArchiveMode.Read);
+        using var current = ZipFile.OpenRead(release);
+        static byte[] Digest(ZipArchiveEntry entry)
+        {
+            using var stream = entry.Open();
+            return SHA256.HashData(stream);
+        }
+        Must(old.Entries.Count == 7 && current.Entries.Count == 7 && current.Entries.All(entry =>
+            old.GetEntry(entry.FullName.Replace("/licenses/", "/许可证/")) is { } legacy &&
+            Digest(entry).SequenceEqual(Digest(legacy))), "signed bridge and release have the same seven file contents");
+    }
+
+    private static void CheckLicenseMigration(string root)
+    {
+        var old = Directory.CreateDirectory(Path.Combine(root, "许可证")).FullName;
+        string current = Path.Combine(root, "licenses");
+        string[] names = ["frp.txt", "desktop.txt", "dotnet.txt", "dotnet-third-party.txt"];
+        foreach (var name in names) File.WriteAllText(Path.Combine(old, name), name);
+        UpdatePackage.MigrateLicenses(root);
+        Must(!Directory.Exists(old) && names.All(name => File.ReadAllText(Path.Combine(current, name)) == name),
+            "move all license files and delete the unused directory");
+
+        Directory.CreateDirectory(old);
+        foreach (var name in names) File.WriteAllText(Path.Combine(old, name), name);
+        using (File.Open(Path.Combine(old, names[0]), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            UpdatePackage.MigrateLicenses(root);
+            Must(Directory.GetFiles(old).Length == 1, "locked legacy notice retained while identical duplicates are removed");
+        }
+        UpdatePackage.MigrateLicenses(root);
+        UpdatePackage.MigrateLicenses(root);
+        Must(!Directory.Exists(old), "next startup retries cleanup after a manual upgrade");
+
+        Directory.CreateDirectory(old);
+        File.WriteAllText(Path.Combine(old, "frp.txt"), "changed");
+        File.WriteAllText(Path.Combine(old, "custom.txt"), "user");
+        Directory.CreateDirectory(Path.Combine(old, "extra"));
+        UpdatePackage.MigrateLicenses(root);
+        Must(File.ReadAllText(Path.Combine(old, "frp.txt")) == "changed" && File.ReadAllText(Path.Combine(current, "frp.txt")) == "frp.txt" &&
+            File.ReadAllText(Path.Combine(old, "custom.txt")) == "user" && Directory.Exists(Path.Combine(old, "extra")),
+            "conflicting files, user files and nested folders are preserved");
     }
 }

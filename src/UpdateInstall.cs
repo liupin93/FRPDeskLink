@@ -163,6 +163,7 @@ internal static class UpdateInstall
     {
         Console.WriteLine("started");
         Console.Out.Flush();
+        UpdatePackage.MigrateLicenses(AppContext.BaseDirectory);
         var package = new UpdatePackage(AppContext.BaseDirectory, id);
         // Windows holds the helper executable open until its process has exited.
         for (int i = 0; i < 40; ++i)

@@ -4,8 +4,8 @@ using System.Security.Cryptography;
 
 internal static partial class Checks
 {
-    // Use an isolated, locally built lower version of the same updater. No real task,
-    // profile, autostart registry entry or public download is needed.
+    // Run a previous updater in isolation, including the original 1.7.x helper.
+    // No real task, profile, autostart registry entry or public download is needed.
     private static async Task<int> Handoff(string workspace, string root, string oldApp, bool outage)
     {
         if (Directory.Exists(root)) throw new IOException("Use a fresh test directory.");
@@ -33,11 +33,22 @@ internal static partial class Checks
         var id = Guid.NewGuid();
         var package = new UpdatePackage(root, id);
         var original = Path.Combine(oldApp, UpdatePackage.Client);
+        bool legacy = Directory.Exists(Path.Combine(oldApp, "许可证"));
+        string sourceNotices = legacy ? "许可证" : "licenses";
+        if (legacy && UpdateFeed.Current != new Version(1, 7, 2))
+            throw new InvalidOperationException("Use the 1.7.2 bridge before testing a newer release.");
+        if (Directory.Exists(Path.Combine(oldApp, sourceNotices)))
+        {
+            Directory.CreateDirectory(Path.Combine(root, sourceNotices));
+            foreach (string name in new[] { "frp.txt", "desktop.txt", "dotnet.txt", "dotnet-third-party.txt" })
+                File.Copy(Path.Combine(oldApp, sourceNotices, name), Path.Combine(root, sourceNotices, name));
+        }
         File.Copy(original, package.Installed);
         File.Copy(Path.Combine(workspace, "frp", "frpc.exe"), Path.Combine(root, "frpc.exe"));
         package.Create();
         File.Copy(original, package.Helper);
-        File.Copy(Path.Combine(workspace, "dist", $"FRPDeskLink-{UpdateFeed.Current}-win-x64.zip"), package.Archive);
+        string archive = legacy ? "FRPDeskLink-1.7.2-win-x64.zip" : UpdateRelease.ArchiveName(UpdateFeed.Current);
+        File.Copy(Path.Combine(workspace, "dist", archive), package.Archive);
         string hash = Blob(File.OpenRead(package.Archive));
 
         Process Launch(string exe, bool pipe, params string[] args)
@@ -86,6 +97,12 @@ internal static partial class Checks
                 outage ? original : Path.Combine(workspace, "dist", $"FRPDeskLink-{UpdateFeed.Current}-win-x64", UpdatePackage.Client)).FileVersion &&
                 File.Exists(new BootDelivery(profile).Current) != outage,
                 outage ? "outage restores desktop and previous boot state without user input" : "online update activates desktop and boot payload without further approval");
+            if (legacy)
+            {
+                string expected = Path.Combine(root, outage ? "许可证" : "licenses");
+                Must(Directory.GetFiles(expected).Length == 4 && !Directory.Exists(Path.Combine(root, outage ? "licenses" : "许可证")),
+                    outage ? "rollback keeps the complete old license directory" : "old helper upgrade removes the legacy license directory");
+            }
             return 0;
         }
         finally

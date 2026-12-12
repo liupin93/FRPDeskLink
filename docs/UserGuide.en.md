@@ -35,6 +35,10 @@ The controller can also share its desktop with registered PCs. **Online · Share
 
 ## Upgrade an existing installation
 
+Starting with 1.7.2, third-party notices are in `licenses`. For manual downloads, choose the ZIP with `v` before the version. The built-in updater in 1.7.0 and 1.7.1 installs 1.7.2 first, then the new app checks for later releases.
+
+After a successful update or on first launch after a manual upgrade, the app moves the four notices, removes identical duplicates and deletes the old `许可证` folder once empty. It retries locked files on the next launch. It leaves unrelated files, subfolders and conflicting copies in place.
+
 ### Update from within version 1.7.0 or later
 
 **Upgrading from 1.6.0 or 1.6.1** can still trigger an approval prompt after the connection closes. For PCs with Start at boot enabled, follow the manual steps below with local access or a separate connection.

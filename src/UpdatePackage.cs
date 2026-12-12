@@ -9,9 +9,11 @@ namespace DeskLink;
 internal sealed class UpdatePackage(string root, Guid id)
 {
     internal const string Client = "FRPDeskLink.exe";
+    private const string Notices = "licenses", LegacyNotices = "许可证";
+    private const int NoticeLimit = 4 * 1024 * 1024;
+    private static readonly string[] NoticeNames = ["frp.txt", "desktop.txt", "dotnet.txt", "dotnet-third-party.txt"];
     private static readonly string[] Files = [
-        "LICENSE", "许可证/frp.txt", "许可证/desktop.txt", "许可证/dotnet.txt",
-        "许可证/dotnet-third-party.txt", "frpc.exe", Client
+        "LICENSE", .. NoticeNames.Select(name => Notices + "/" + name), "frpc.exe", Client
     ];
     internal static string Folder(Guid id) => $".FRPDeskLink-update-{id:N}";
     internal string Stage { get; } = Path.Combine(root, Folder(id));
@@ -23,6 +25,7 @@ internal sealed class UpdatePackage(string root, Guid id)
     private readonly Dictionary<string, byte[]> digests = new();
     private readonly List<string> changed = new();
     private ReleaseProof? proof;
+    private bool createdNotices;
 
     private static void CheckPath(string path)
     {
@@ -41,7 +44,9 @@ internal sealed class UpdatePackage(string root, Guid id)
         CheckPath(root);
         CheckPath(Stage);
         CheckPath(Archive);
-        if (Directory.Exists(Path.Combine(root, "许可证"))) CheckPath(Path.Combine(root, "许可证"));
+        string notices = Path.Combine(root, Notices);
+        if (File.Exists(notices)) throw new IOException();
+        if (Directory.Exists(notices)) CheckPath(notices);
         using var input = File.OpenRead(Archive);
         UpdateFeed.VerifyBlob(input, blob, token);
         var signed = ReleaseProof.VerifyArchive(input, version, token);
@@ -62,7 +67,7 @@ internal sealed class UpdatePackage(string root, Guid id)
         {
             string path = Path.Combine(Stage, sub);
             if (Directory.Exists(path)) throw new IOException();
-            Directory.CreateDirectory(Path.Combine(path, "许可证"));
+            Directory.CreateDirectory(Path.Combine(path, Notices));
         }
         byte[] buffer = new byte[81920];
         foreach (var name in Files)
@@ -75,7 +80,7 @@ internal sealed class UpdatePackage(string root, Guid id)
                 if (File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly)) throw new IOException();
             }
             var entry = entries[name];
-            long limit = name.EndsWith(".exe", StringComparison.Ordinal) ? 256L * 1024 * 1024 : 4L * 1024 * 1024;
+            long limit = name.EndsWith(".exe", StringComparison.Ordinal) ? 256L * 1024 * 1024 : NoticeLimit;
             if (entry.Length <= 0 || entry.Length > limit) throw new InvalidDataException();
             using var source = entry.Open();
             using var output = new FileStream(NewFile(name), FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -118,8 +123,10 @@ internal sealed class UpdatePackage(string root, Guid id)
     {
         CheckPath(Stage);
         CheckPath(root);
-        Directory.CreateDirectory(Path.Combine(root, "许可证"));
-        CheckPath(Path.Combine(root, "许可证"));
+        string notices = Path.Combine(root, Notices);
+        createdNotices = !Directory.Exists(notices);
+        Directory.CreateDirectory(notices);
+        CheckPath(notices);
         foreach (var name in Files)
         {
             var source = NewFile(name);
@@ -169,6 +176,62 @@ internal sealed class UpdatePackage(string root, Guid id)
             }
         }
         if (errors.Count > 0) throw new AggregateException(errors);
+        if (createdNotices) RemoveEmptyDirectory(Path.Combine(root, Notices));
+    }
+
+    private static void RemoveEmptyDirectory(string path)
+    {
+        try
+        {
+            CheckPath(path);
+            if (!Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { }
+    }
+
+    // A 1.7.0/1.7.1 helper installs the bridge using its original paths. Wait for
+    // startup acknowledgement before touching them so that rollback keeps working.
+    // A later ordinary launch retries locked files and also handles manual upgrades.
+    internal static void MigrateLicenses(string directory)
+    {
+        string legacy = Path.Combine(directory, LegacyNotices);
+        string current = Path.Combine(directory, Notices);
+        if (!Directory.Exists(legacy)) return;
+        try
+        {
+            CheckPath(directory);
+            CheckPath(legacy);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { return; }
+
+        foreach (var name in NoticeNames)
+        {
+            try
+            {
+                var source = new FileInfo(Path.Combine(legacy, name));
+                if (!source.Exists || (source.Attributes & (FileAttributes.ReparsePoint | FileAttributes.ReadOnly)) != 0 ||
+                    source.Length > NoticeLimit) continue;
+                Directory.CreateDirectory(current);
+                CheckPath(current);
+                var target = new FileInfo(Path.Combine(current, name));
+                if (!target.Exists)
+                {
+                    File.Move(source.FullName, target.FullName);
+                    continue;
+                }
+                // A manual extraction can leave both copies. Never overwrite a
+                // different file or remove a link, a subfolder or an unrelated file.
+                CheckPath(target.FullName);
+                if (source.Length != target.Length) continue;
+                using var input = source.OpenRead();
+                using var existing = target.OpenRead();
+                if (!SHA256.HashData(input).AsSpan().SequenceEqual(SHA256.HashData(existing))) continue;
+                input.Dispose();
+                source.Delete();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { }
+        }
+        RemoveEmptyDirectory(legacy);
     }
 
     // Remove only the known working files. Leave unrelated files or links alone.
@@ -183,10 +246,16 @@ internal sealed class UpdatePackage(string root, Guid id)
                 string folder = Path.Combine(Stage, sub);
                 if (!Directory.Exists(folder)) continue;
                 CheckPath(folder);
-                string notices = Path.Combine(folder, "许可证");
-                if (Directory.Exists(notices)) CheckPath(notices);
-                foreach (var name in Files) File.Delete(Path.Combine(folder, name));
-                if (Directory.Exists(notices)) Directory.Delete(notices);
+                // The helper that created this stage may still use the old layout.
+                foreach (var layout in new[] { Notices, LegacyNotices })
+                {
+                    string notices = Path.Combine(folder, layout);
+                    if (!Directory.Exists(notices)) continue;
+                    CheckPath(notices);
+                    foreach (var name in NoticeNames) File.Delete(Path.Combine(notices, name));
+                    Directory.Delete(notices);
+                }
+                foreach (var name in new[] { "LICENSE", "frpc.exe", Client }) File.Delete(Path.Combine(folder, name));
                 Directory.Delete(folder);
             }
             File.Delete(Archive);

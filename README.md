@@ -4,7 +4,7 @@
 
 FRPDeskLink 是一款适用于 Windows 10 及以上 x64 系统的远程桌面托盘工具。它通过已有的 FRP 服务器连接组内电脑。你可以在设备列表里选一台电脑，直接打开 Windows 远程桌面。
 
-**[下载 FRPDeskLink 1.7.1 · Windows x64（ZIP，约 70 MB）](dist/FRPDeskLink-1.7.1-win-x64.zip?raw=true)**
+**[下载 FRPDeskLink 1.7.2 · Windows x64（ZIP，约 70 MB）](dist/FRPDeskLink-v1.7.2-win-x64.zip?raw=true)**
 
 解压后运行 `FRPDeskLink.exe`。包内已包含 `frpc.exe` 和 .NET 桌面运行时。
 
@@ -54,14 +54,16 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 在命令末尾追加 `ui` 可验证窗口和托盘，`cleanup` 验证取消与确认清理，`boot` 验证计划任务定义、后台接入和连接保持。测试使用模拟凭据及独立注册表项，不会注册真实任务。
 
-追加 `language` 可单独检查中英文资源、配置导入和错误提示，无需启动 FRP。仓库内有对应的正式签名 ZIP 时，追加 `update` 可验证签名、后台副本选择和回滚。`rejoin` 验证清空后的重新登记。`update-live` 会从公开目录下载最新包并验证，要求远端已有 1.7.0 或更高的签名版本。
+追加 `language` 可单独检查中英文资源、配置导入和错误提示，无需启动 FRP。仓库内有对应的正式签名 ZIP 时，追加 `update` 可验证签名、许可目录迁移、后台副本选择和回滚。`rejoin` 验证清空后的重新登记。`update-live` 会从公开目录下载最新包并验证，要求远端已有 1.7.2 或更高的签名版本。
 
 ## 发布更新
 
 正式发布使用 PowerShell 7.5 及以上版本。维护者使用 `pwsh -NoProfile -File ./build.ps1 -SignRelease`，在 `dist` 生成正式版本。签名使用 ECDSA P-256，保存在 ZIP 注释中。验证公钥在 `src/ReleasePublicKey.txt`。私钥和备份密码须分开保存，切勿提交到仓库。详见[发布与密钥备份](docs/Signing.zh-CN.md)。
 
-增加 `src/FRPDeskLink.csproj` 中的三段版本号，运行构建并验证产物。将新 ZIP 文件名加入 `.gitignore` 的例外清单，更新中英文首页链接。把同一个 `FRPDeskLink-X.Y.Z-win-x64.zip` 放进两个仓库的 `main/dist`，可通过镜像同步。请勿对相同版本分别打包。客户端按文件名识别版本，并要求相同版本的镜像具有相同的 Git 文件标识。当前版本只接受与内置 SHA-256 一致的 frpc，升级 frpc 需要另外安排兼容迁移。
+增加 `src/FRPDeskLink.csproj` 中的三段版本号，运行构建并验证产物。将新 ZIP 文件名加入 `.gitignore` 的例外清单，更新中英文首页链接。把同一个 `FRPDeskLink-vX.Y.Z-win-x64.zip` 放进两个仓库的 `main/dist`，可通过镜像同步。请勿对不同镜像分别打包。客户端按文件名识别版本，并要求镜像具有相同的 Git 文件标识。当前版本只接受与内置 SHA-256 一致的 frpc，升级 frpc 需要另外安排兼容迁移。
+
+仅 1.7.2 额外生成 `FRPDeskLink-1.7.2-win-x64.zip`，供校验旧目录结构的更新器使用。在支持旧版本自动升级期间，请保留此包。后续版本只发布带 `v` 的包。
 
 ## 许可
 
-FRPDeskLink 的代码和文档采用 [Apache License 2.0](LICENSE)。随包 FRP、.NET 和 Windows Desktop 运行时保留各自的许可与声明。源码目录中的 FRP 许可位于 `licenses/frp-LICENSE.txt`，发布包的第三方文件位于 `许可证` 目录。
+FRPDeskLink 的代码和文档采用 [Apache License 2.0](LICENSE)。随包 FRP、.NET 和 Windows Desktop 运行时保留各自的许可与声明。源码目录中的 FRP 许可位于 `licenses/frp-LICENSE.txt`，发布包的第三方文件位于 `licenses` 目录。

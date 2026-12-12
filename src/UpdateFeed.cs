@@ -12,8 +12,11 @@ namespace DeskLink;
 internal enum Mirror { GitHub, Gitee }
 internal record UpdateRelease(Version Version, string Blob, long? Size, Mirror[] Mirrors)
 {
-    internal string Folder => $"FRPDeskLink-{Version}-win-x64";
-    internal string FileName => Folder + ".zip";
+    // Older updaters require Chinese paths and must stop at the 1.7.2 bridge.
+    internal const string Prefix = "FRPDeskLink-v";
+    internal const string Suffix = "-win-x64.zip";
+    internal static string ArchiveName(Version version) => $"{Prefix}{version}{Suffix}";
+    internal string FileName => ArchiveName(Version);
 }
 
 internal enum UpdateStep { Measuring, Downloading, Verifying, PreparingBoot, Installing }
@@ -57,7 +60,7 @@ internal sealed class UpdateFeed(HttpClient http)
             var items = JsonSerializer.Deserialize<Item[]>(await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false));
             if (items is null) return null;
             var releases = new List<UpdateRelease>();
-            const string prefix = "FRPDeskLink-", suffix = "-win-x64.zip";
+            const string prefix = UpdateRelease.Prefix, suffix = UpdateRelease.Suffix;
             foreach (var file in items)
             {
                 if (file is not { Type: "file", Name: { } name, Sha: { Length: 40 } sha } ||

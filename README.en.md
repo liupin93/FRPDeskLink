@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.7.1 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-1.7.1-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.7.2 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-v1.7.2-win-x64.zip?raw=true)**
 
 Extract the ZIP and run `FRPDeskLink.exe`. The package includes `frpc.exe` and the .NET desktop runtime.
 
@@ -54,14 +54,16 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 Append `ui` to exercise the window and tray, `cleanup` to test canceling and confirming a reset, or `boot` to validate the task definition, background attachment and connection continuity. Checks use synthetic credentials and isolated registry keys. They do not register a real task.
 
-Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. With a matching signed release in `dist`, append `update` to test signatures, boot selection and rollback. Use `rejoin` for client resets. The `update-live` check needs a signed version from 1.7.0 onward on the public mirrors.
+Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. With a matching signed release in `dist`, append `update` to test signatures, license folder migration, boot selection and rollback. Use `rejoin` for client resets. The `update-live` check needs a signed version from 1.7.2 onward on the public mirrors.
 
 ## Publishing an update
 
 To publish with PowerShell 7.5 or later, run `pwsh -NoProfile -File ./build.ps1 -SignRelease`. Signed builds go to `dist`. The ZIP comment carries an ECDSA P-256 signature. The verification key is in `src/ReleasePublicKey.txt`. Keep the private key and its password separate and outside the repository. See [release signing and backup](docs/Signing.en.md).
 
-Increment the three-part version in `src/FRPDeskLink.csproj`, build and verify the release. Allow the new ZIP in `.gitignore` and update both README links. Publish the same `FRPDeskLink-X.Y.Z-win-x64.zip` under `dist/` on the `main` branch in both repositories. Mirroring the original archive preserves the Git blob ID. Rebuilding the same version for each host can produce different IDs. The current client requires the pinned frpc SHA-256, so plan a compatible migration before changing frpc.
+Increment the three-part version in `src/FRPDeskLink.csproj`, build and verify the release. Allow the new ZIP in `.gitignore` and update both README links. Publish the same `FRPDeskLink-vX.Y.Z-win-x64.zip` under `dist/` on the `main` branch in both repositories. Mirroring the original archive preserves the Git blob ID. Rebuilding the same version for each host can produce different IDs. The current client requires the pinned frpc SHA-256, so plan a compatible migration before changing frpc.
+
+Version 1.7.2 also builds `FRPDeskLink-1.7.2-win-x64.zip` for older updaters that require the legacy folder structure. Keep this file available while supporting upgrades from those versions. Publish only the archive with the `v` prefix for subsequent releases.
 
 ## License
 
-FRPDeskLink code and documentation use the [Apache License 2.0](LICENSE). FRP, .NET and the Windows Desktop runtime retain their respective licenses and notices. The source tree includes the FRP license at `licenses/frp-LICENSE.txt`. The release contains third-party notices in `许可证`.
+FRPDeskLink code and documentation use the [Apache License 2.0](LICENSE). FRP, .NET and the Windows Desktop runtime retain their respective licenses and notices. The source tree includes the FRP license at `licenses/frp-LICENSE.txt`. The release contains third-party notices in `licenses`.
