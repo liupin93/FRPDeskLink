@@ -152,6 +152,11 @@ internal static partial class Checks
         static string Info(Agent a) { var v = a.View(); return v.Network + "/" + v.Directory + "/" + string.Join(",", v.Devices.Select(x => x.Name + "=" + x.Port + "/" + x.Connection)); }
         try
         {
+            if (args.Length > 2 && args[2] == "rejoin")
+            {
+                await CheckRejoin(root, New, Close, Configure, start, portA, portB);
+                return 0;
+            }
             Legacy("legacy-publish", $"[[proxies]]\nname=\"legacy-rdp\"\ntype=\"stcp\"\nsecretKey=\"synthetic-legacy\"\nlocalIP=\"127.0.0.1\"\nlocalPort={portB}\n");
             Legacy("legacy-visit", $"[[visitors]]\nname=\"legacy-view\"\nserverName=\"legacy-rdp\"\ntype=\"stcp\"\nsecretKey=\"synthetic-legacy\"\nbindAddr=\"127.0.0.1\"\nbindPort={start}\n");
             var solo = New("solo");

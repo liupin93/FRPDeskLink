@@ -4,7 +4,7 @@
 
 FRPDeskLink 是一款适用于 Windows 10 及以上 x64 系统的远程桌面托盘工具。它通过已有的 FRP 服务器连接组内电脑。你可以在设备列表里选一台电脑，直接打开 Windows 远程桌面。
 
-**[下载 FRPDeskLink 1.6.0 · Windows x64（ZIP，约 70 MB）](dist/FRPDeskLink-1.6.0-win-x64.zip?raw=true)**
+**[下载 FRPDeskLink 1.6.1 · Windows x64（ZIP，约 70 MB）](dist/FRPDeskLink-1.6.1-win-x64.zip?raw=true)**
 
 解压后运行 `FRPDeskLink.exe`。包内已包含 `frpc.exe` 和 .NET 桌面运行时。
 

@@ -24,7 +24,7 @@ internal record ServerOptions(string Host, int Port, string Token, string Protoc
             throw new InvalidDataException("请检查服务器地址、端口、传输协议和认证令牌。");
     }
 }
-internal record Device(string Id, string Name, int Port, long PortRevision = 0);
+internal record Device(string Id, string Name, int Port, long PortRevision = 0, string? OriginalId = null);
 internal record Registry(string Owner = "", long Epoch = 0, long Version = 0, Device[]? Devices = null, string[]? Removed = null, bool ManuallyCreated = false)
 {
     internal Device[] List => Devices ?? [];
@@ -36,6 +36,9 @@ internal record LocalState(byte[] Identity, Settings Settings, ServerOptions? Se
 {
     internal const int CurrentFormat = 1;
     public int FormatVersion { get; init; }
+    // Controller-only state. Never include recovery credentials in the shared registry.
+    public Dictionary<string, RecoveryTicket>? Tickets { get; init; }
+    public string[]? RetiredIds { get; init; }
     internal static LocalState Create()
     {
         using var rsa = RSA.Create(2048);
@@ -145,11 +148,17 @@ internal sealed class Storage(string root, bool machine = false)
         finally { File.Delete(temp); }
     }
 }
-internal record Command(string Op, string Value = "", int Port = 0, Settings? Settings = null, ServerOptions? Server = null, bool MakeOwner = false);
-internal record Announcement(string Name, int Start, int Port = 0, string Op = "sync", int[]? Reserved = null, long OwnerEpoch = 0);
-internal record Response(bool Ok = true, string Message = "", Registry? Registry = null, bool Published = false, bool Revoked = false, int Port = 0, Snapshot? Snapshot = null, string? Registrar = null, long AppliedPortRevision = 0, string? RegistrarName = null);
+internal record Command(string Op, string Value = "", int Port = 0, Settings? Settings = null, ServerOptions? Server = null, bool MakeOwner = false, string? ReplacementId = null);
+internal record Announcement(string Name, int Start, int Port = 0, string Op = "sync", int[]? Reserved = null, long OwnerEpoch = 0)
+{
+    // Older peers reconstruct the signed JSON. Keep ordinary requests byte-for-byte compatible.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RecoveryRequest? Recovery { get; init; }
+}
+internal record Response(bool Ok = true, string Message = "", Registry? Registry = null, bool Published = false, bool Revoked = false, int Port = 0, Snapshot? Snapshot = null, string? Registrar = null, long AppliedPortRevision = 0, string? RegistrarName = null,
+    bool NeedsTicket = false, RecoveryChallenge? Challenge = null);
 internal enum PortUpdateStatus { None, Pending, Confirmed }
-internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int Port, int LocalPort, string Status, string Desktop, string Detail, bool Live, PortUpdateStatus PortUpdate)
+internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int Port, int LocalPort, string Status, string Desktop, string Detail, bool Live, PortUpdateStatus PortUpdate, string? ReplacementId = null)
 {
     public string Role => (Self, IsOwner) switch
     {
@@ -158,14 +167,15 @@ internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int P
         (false, true) => Ui.L("Controller"),
         _ => ""
     };
-    public string Connection => PortUpdate == PortUpdateStatus.Pending ? Ui.Message(Status) + " · " + Ui.L("PortPending") :
+    public string Connection => ReplacementId != null ? Ui.L("RejoinPending") :
+        PortUpdate == PortUpdateStatus.Pending ? Ui.Message(Status) + " · " + Ui.L("PortPending") :
         Live ? Ui.Message(Status) + " · " + Ui.Message(Desktop) : Ui.Message(Status);
     public string Advertised => Port == 0 ? Ui.L("Pending") : Port.ToString();
     public string Address => LocalPort > 0 ? "127.0.0.1:" + LocalPort : "—";
     public bool PortConflict => Detail.StartsWith("本地端口", StringComparison.Ordinal);
     public string AddressHint => Port == 0 ? "" : Ui.L(Self ? "OtherUsage" : PortConflict ? "LocalConflict" : "LocalUsage");
     public bool CanAct => Port > 0 && (Self || PortConflict || !Live || Desktop == "已发布");
-    public string Action => Ui.L(Port == 0 ? "Pending" : Self ? "Edit" : PortConflict ? "Resolve" : !Live ? "Attempt" : CanAct ? "Connect" : "NotShared");
+    public string Action => Ui.L(ReplacementId != null ? "RejoinReview" : Port == 0 ? "Pending" : Self ? "Edit" : PortConflict ? "Resolve" : !Live ? "Attempt" : CanAct ? "Connect" : "NotShared");
 }
 internal record RemovedDevice(string Id, string? Name)
 {

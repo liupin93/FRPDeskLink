@@ -101,6 +101,14 @@ On the controller, select the PC in **Devices** and choose **Remove**. Devices c
 1. On the controller, open **Settings → Removed devices**. Click **Allow** at the end of the relevant row. Repeat for other rows as needed. To identify an older unnamed record, compare its first 12 characters with **Settings → Device ID** on that PC.
 2. Keep the controller online. A running client registers again automatically. An offline client rejoins when it next connects. It keeps its identity and requests its previous port if available. Check the new assignment in **Devices**. While removed, the client only checks for readmission through the private registration channel.
 
+### Register a client again after clearing its data
+
+Keep your local data during routine upgrades. If you cleared a client, keep the controller's data and enter the original server settings, credentials and device name on the client. Leave the controller option off. Turn desktop sharing back on if needed.
+
+- After both PCs have synced on version 1.6.1 or later, the controller stores a recovery key protected by the client's Windows installation. If the previous device is offline and the same Windows installation proves its identity, the new client automatically keeps the latest port assigned by the controller. Updated peers retain their own local port overrides.
+- If you cleared the data before that sync or reinstalled Windows, select **Review ID** in the original row on the controller. Compare the first 12 characters with **Settings → Device ID** on the client. Approve only if you recognize the PC and the ID matches. The previous ID then becomes invalid. You can skip removal. If you already removed the device, select **Allow** first.
+- An active device cannot be replaced. After a sudden disconnect or controller restart, allow about 12 seconds for the status check. Give a different computer its own name.
+
 ## Import, data protection and reset
 
 **Import FRP config** reads supported TOML settings, including token authentication and transport options. Confirm external token files only when you recognize the path. Existing proxies, plugins and startup commands remain in the original file. The app reports unsupported required settings during import.

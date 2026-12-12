@@ -118,16 +118,30 @@ internal sealed class UpdatePackage(string root, Guid id)
         {
             var source = NewFile(name);
             var target = Path.Combine(root, name);
-            CheckPath(source);
-            if (!Matches(source, digests[name])) throw new InvalidDataException();
-            if (File.Exists(target))
+            for (int attempt = 0; ; attempt++)
             {
-                CheckPath(target);
-                if (Matches(target, digests[name])) continue;
-                File.Replace(source, target, OldFile(name));
+                try
+                {
+                    CheckPath(source);
+                    if (!Matches(source, digests[name])) throw new InvalidDataException();
+                    if (File.Exists(target))
+                    {
+                        CheckPath(target);
+                        if (Matches(target, digests[name])) break;
+                        File.Replace(source, target, OldFile(name));
+                    }
+                    else File.Move(source, target);
+                    changed.Add(name);
+                    break;
+                }
+                // A freshly extracted executable may briefly be open without delete sharing.
+                // Revalidate just this file on each retry. A persistent lock still triggers rollback.
+                catch (IOException e) when (attempt < 6 && (e.HResult & 0xffff) is 32 or 33 &&
+                    File.Exists(source) && !File.Exists(OldFile(name)))
+                {
+                    Thread.Sleep(Math.Min(1000, 50 << attempt));
+                }
             }
-            else File.Move(source, target);
-            changed.Add(name);
         }
         if (!Matches(Installed, digests[Client])) throw new InvalidDataException();
     }

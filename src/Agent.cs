@@ -12,7 +12,7 @@ internal interface IAgent : IAsyncDisposable
     Task<Response> TestDesktop(string id);
 }
 
-internal sealed class Agent : IAgent
+internal sealed partial class Agent : IAgent
 {
     private readonly object gate = new();
     private Storage store;
@@ -103,14 +103,25 @@ internal sealed class Agent : IAgent
                         try
                         {
                             var reply = await Peer(FrpProcess.Node(peer.Id), peer.Id, "presence", null, ct);
-                            if (reply.Ok) lock (gate) { presence[peer.Id] = (DateTime.UtcNow, reply.Published, reply.AppliedPortRevision); offline.Remove(peer.Id); }
+                            if (reply.Ok) lock (gate)
+                            {
+                                if (state.Registry.Find(peer.Id) == null) return;
+                                presence[peer.Id] = (DateTime.UtcNow, reply.Published, reply.AppliedPortRevision);
+                                offline.Remove(peer.Id);
+                                pendingRejoins.Remove(peer.Id);
+                            }
                         }
                         catch (Exception) when (!ct.IsCancellationRequested) { }
                     });
                 }
                 lock (gate) RefreshMappings();
             }
-            catch (Exception e) when (!stopping.IsCancellationRequested) { lock (gate) directory = e is InvalidDataException ? e.Message : "名单暂不可用，保留上次设备"; }
+            catch (Exception e)
+            {
+                // A closing socket can report a reset instead of cancellation. Let DisposeAsync release the profile.
+                if (stopping.IsCancellationRequested) break;
+                lock (gate) directory = e is InvalidDataException ? e.Message : "名单暂不可用，保留上次设备";
+            }
             try { await Task.Delay(Current.Registry.Blocked(Id) ? 4000 : 950, stopping.Token); } catch (OperationCanceledException) { break; }
         }
     }
@@ -126,10 +137,13 @@ internal sealed class Agent : IAgent
         var info = new Announcement(s.Settings.Name, s.Settings.Start, s.Registry.Find(Id)?.Port ?? 0, "sync", Reserved(s));
         try
         {
-            var reply = await Peer(bootstrap ? FrpProcess.DirectoryName : FrpProcess.Node(owner), bootstrap ? null : owner, "registry", info, stopping.Token);
+            var endpoint = bootstrap ? FrpProcess.DirectoryName : FrpProcess.Node(owner);
+            var reply = await Peer(endpoint, bootstrap ? null : owner, "registry", info, stopping.Token);
+            if (!s.Registry.Blocked(Id) && (reply.NeedsTicket || reply.Challenge != null))
+                reply = await RecoverRegistration(s, endpoint, info, reply);
             lock (gate)
             {
-                if (state.Server != s.Server || state.Registry.Owner != owner) return;
+                if (state.Server != s.Server || state.Registry.Owner != owner || state.Settings.Name != info.Name) return;
                 if (reply.Revoked)
                 {
                     var roster = state.Registry;
@@ -137,7 +151,7 @@ internal sealed class Agent : IAgent
                     if (registrar.Length == 0 && reply.Registrar is { Length: 64 } referral && referral != Id && referral.All(Uri.IsHexDigit)) registrar = referral;
                     if (!roster.Blocked(Id) || registrar != roster.Owner)
                         ApplyRegistry(roster with { Owner = registrar, Removed = (roster.Removed ?? []).Append(Id).Distinct().ToArray() });
-                    directory = "本机已被移除，等待主控重新允许";
+                    directory = reply.Message == Replaced ? Replaced : "本机已被移除，等待主控重新允许";
                     return;
                 }
                 if (!reply.Ok) { directory = reply.Message; return; }
@@ -185,9 +199,13 @@ internal sealed class Agent : IAgent
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop); deadline.CancelAfter(4500);
         using var link = await Open(name, pin, op, info, deadline.Token);
         var response = await Frames.Read<Response>(link.Stream, deadline.Token);
-        if (op == "registry" && response.Registry is { } roster &&
-            (roster.Owner == Id || roster.Owner != (pin ?? Values.Id(link.Stream.RemoteCertificate!))))
-            return new(false, "等待主控上线");
+        if (op == "registry")
+        {
+            var peer = pin ?? Values.Id(link.Stream.RemoteCertificate!);
+            if (peer == Id || response.Registry is { } roster && roster.Owner != peer ||
+                response.Registrar != null && response.Registrar != peer)
+                return new(false, "等待主控上线");
+        }
         return response;
     }
     private Task<Link> Open(string name, string? pin, string op, Announcement? info, CancellationToken ct)
@@ -214,9 +232,9 @@ internal sealed class Agent : IAgent
             {
                 lock (gate)
                 {
-                    if (stopping.IsCancellationRequested) return;
+                    if (stopping.IsCancellationRequested || state.Server != server) return;
                     bool allowed = state.Registry.Find(id) != null && !state.Registry.Blocked(id) && !state.Registry.Blocked(Id);
-                    if (call.Operation == "goodbye" && allowed) { presence.Remove(id); offline.Add(id); }
+                    if (call.Operation == "goodbye" && allowed) { presence.Remove(id); recentSync.Remove(id); offline.Add(id); }
                     result = call.Operation switch
                     {
                         "registry" when call.Body != null => Register(id, call.Body),
@@ -238,13 +256,24 @@ internal sealed class Agent : IAgent
         var roster = state.Registry;
         if (roster.Owner != Id) return new(false, "等待主控上线");
         if (roster.Blocked(id)) return new(false, "此设备已被移除。", Revoked: true, Registrar: roster.Owner);
+        if (state.RetiredIds?.Contains(id) == true) return new(false, Replaced, Revoked: true, Registrar: Id);
         if (request.OwnerEpoch > 0 && id != Id) return new(Registry: roster);
         string name = Values.Name(request.Name);
         var existing = roster.Find(id);
         // A returning peer may report an obsolete port. Its existing registrar entry wins.
-        if (request.Op == "sync" && existing != null) return new(Registry: roster);
-        if (roster.List.Any(x => x.Id != id && string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
-            return new(false, "机器名已被使用，请在设置中修改。");
+        if (request.Op == "sync" && existing != null) return SyncRegistered(id, request.Recovery);
+        if (existing == null && request.Op != "sync") return new(false, "设备未获准连接。");
+        if (existing == null)
+            foreach (var pending in pendingRejoins.Where(x => x.Value.Id == id &&
+                !string.Equals(roster.Find(x.Key)?.Name, name, StringComparison.OrdinalIgnoreCase)).ToArray())
+                pendingRejoins.Remove(pending.Key);
+        if (existing == null && state.RemovedNames?.Values.Contains(name, StringComparer.OrdinalIgnoreCase) == true)
+            return new(false, "同名设备已被移除，请先在主控解除。");
+        var previous = roster.List.FirstOrDefault(x => x.Id != id && string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (previous != null)
+            return existing != null || previous.Id == Id ? new(false, "机器名已被使用，请在设置中修改。")
+                : RequestRejoin(previous, id, request.Recovery);
+        if (request.Recovery != null) return new(false, RejoinExpired);
         int port = existing?.Port ?? 0;
         if (request.Op == "port")
         {
@@ -260,12 +289,12 @@ internal sealed class Agent : IAgent
         }
         if (existing == null && roster.List.Length >= 256) return new(false, "登记设备数已达 256 台。");
         long portRevision = existing?.Port == port ? existing.PortRevision : 0;
-        var device = new Device(id, name, port, portRevision);
+        var device = new Device(id, name, port, portRevision, existing?.OriginalId);
         if (existing != device)
         {
             roster = roster with { Devices = [.. roster.List.Where(x => x.Id != id), device], Version = roster.Version + 1 }; ApplyRegistry(roster);
         }
-        return new(Registry: roster);
+        return request.Op == "sync" ? SyncRegistered(id, null) : new(Registry: roster);
     }
     private static int Allocate(int start, IEnumerable<int> used)
     {
@@ -273,19 +302,33 @@ internal sealed class Agent : IAgent
         for (int p = start; p <= 65535; p++) if (!taken.Contains(p)) return p;
         throw new InvalidDataException("起始端口以上已没有可用端口。");
     }
-    private void ApplyRegistry(Registry next, Dictionary<string, string>? removedNames = null)
+    private void ApplyRegistry(Registry next, Dictionary<string, string>? removedNames = null, string? retiredId = null)
     {
         var old = state.Registry;
         if (old.Owner == next.Owner && old.Epoch == next.Epoch && old.Version > next.Version) return;
         if (old.Owner == next.Owner && old.Version == next.Version && old.Blocked(Id) == next.Blocked(Id) && old.Epoch == next.Epoch) return;
-        var kept = state.Mappings.Where(x => next.Find(x.Key) != null && !next.Blocked(x.Key) && !next.Blocked(Id)).ToDictionary();
+        var kept = new Dictionary<string, int>();
         var me = next.Find(Id);
         if (me != null && !next.Blocked(Id))
-            foreach (var peer in next.List.Where(x => x.Id != Id && x.Port > 0)) kept.TryAdd(peer.Id, 0);
-        Save(state with { Registry = next, Mappings = kept, RemovedNames = removedNames ?? state.RemovedNames, Settings = me != null ? state.Settings with { Name = me.Name } : state.Settings });
+            foreach (var peer in next.List.Where(x => x.Id != Id && x.Port > 0 && !next.Blocked(x.Id)))
+            {
+                // A peer may have missed several certificate changes while it was offline.
+                var previous = old.Find(peer.Id) ?? (peer.OriginalId == null ? null :
+                    old.List.FirstOrDefault(x => (x.OriginalId ?? x.Id) == peer.OriginalId));
+                kept[peer.Id] = previous == null ? 0 : state.Mappings.GetValueOrDefault(previous.Id);
+            }
+        Save(state with
+        {
+            Registry = next, Mappings = kept, RemovedNames = removedNames ?? state.RemovedNames,
+            Settings = me != null ? state.Settings with { Name = me.Name } : state.Settings,
+            Tickets = state.Tickets?.Where(x => next.Find(x.Key) != null).ToDictionary(),
+            RetiredIds = retiredId == null ? state.RetiredIds : [.. state.RetiredIds ?? [], retiredId]
+        });
         foreach (var peer in old.List.Where(peer => next.Find(peer.Id) == null || next.Blocked(Id)))
         {
             presence.Remove(peer.Id);
+            recentSync.Remove(peer.Id);
+            pendingRejoins.Remove(peer.Id);
             offline.Remove(peer.Id);
             portErrors.Remove(peer.Id);
         }
@@ -405,7 +448,7 @@ internal sealed class Agent : IAgent
             var rows = new[] { me }.Concat(peers).Select(d =>
             {
                 bool self = d.Id == Id; var seen = presence.GetValueOrDefault(d.Id);
-                bool live = self ? !suspended && frp.Online && d.Port != 0 : DateTime.UtcNow - seen.Seen < TimeSpan.FromSeconds(12);
+                bool live = self ? !suspended && frp.Online && d.Port != 0 : DateTime.UtcNow - seen.Seen < ActiveWindow;
                 bool pub = self ? frp.Published : seen.Published;
                 int local = state.Mappings.GetValueOrDefault(d.Id); if (local == 0) local = d.Port;
                 long applied = self ? (frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0) : seen.PortRevision;
@@ -413,7 +456,7 @@ internal sealed class Agent : IAgent
                 string status = suspended ? "已移除" : live ? "在线" : offline.Contains(d.Id) ? "离线" : "状态未知";
                 if (!suspended && d.Port == 0) status = state.Server == null ? "待设置" : self ? "等待登记" : "暂不可达";
                 return new DeviceRow(d.Id, d.Name, self, d.Id == roster.Owner, d.Port, local, status, live ? (pub ? "已发布" : "未发布") : "发布状态未知",
-                    portErrors.GetValueOrDefault(d.Id) ?? mappings.GetValueOrDefault(d.Id)?.Failure ?? "", live, portUpdate);
+                    portErrors.GetValueOrDefault(d.Id) ?? mappings.GetValueOrDefault(d.Id)?.Failure ?? "", live, portUpdate, PendingRejoin(d.Id));
             }).ToArray();
             var removed = roster.Owner == Id ? (roster.Removed ?? []).Select(id => new RemovedDevice(id, state.RemovedNames?.GetValueOrDefault(id))).OrderBy(x => x.DisplayName).ThenBy(x => x.Id).ToArray() : [];
             return new(Id, state.Settings, state.Server is { } s ? s with { Token = "" } : null, frp.Status, directory, roster.Owner == Id, roster.Blocked(Id), rows, removed, roster.Owner);
@@ -438,6 +481,7 @@ internal sealed class Agent : IAgent
             }
             lock (gate)
             {
+                if (cmd.Op == "replace") return ApproveRejoin(cmd);
                 if (cmd.Op == "remove")
                 {
                     if (state.Registry.Owner != Id || cmd.Value == Id) throw new InvalidOperationException("只有主控可以移除其他设备。");
@@ -518,7 +562,8 @@ internal sealed class Agent : IAgent
             LocalState next;
             lock (gate)
             {
-                next = state with { Settings = cfg, Server = server, Registry = newGroup ? new() : state.Registry, Mappings = newGroup ? new() : state.Mappings, RemovedNames = newGroup ? null : state.RemovedNames };
+                next = state with { Settings = cfg, Server = server };
+                if (newGroup) next = next with { Registry = new(), Mappings = new(), RemovedNames = null, Tickets = null, RetiredIds = null };
                 if (createOwner)
                 {
                     if (next.Registry.Owner.Length != 0 || next.Registry.Blocked(Id))
@@ -564,7 +609,7 @@ internal sealed class Agent : IAgent
                 Save(newGroup || createOwner ? next : state with { Settings = cfg, Server = server });
                 if (newGroup) foreach (var id in sessions.Keys.ToArray()) CancelSessions(id);
                 else if (!cfg.Publish && old.Settings.Publish) foreach (var session in inboundSessions) session.Cancel();
-                if (newGroup) { presence.Clear(); offline.Clear(); portErrors.Clear(); }
+                if (newGroup) { presence.Clear(); offline.Clear(); portErrors.Clear(); recentSync.Clear(); pendingRejoins.Clear(); }
                 if (newGroup || createOwner) directory = createOwner ? "本机是主控" : "等待主控上线";
                 RefreshMappings();
             }

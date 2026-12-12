@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.6.0 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-1.6.0-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.6.1 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-1.6.1-win-x64.zip?raw=true)**
 
 Extract the ZIP and run `FRPDeskLink.exe`. The package includes `frpc.exe` and the .NET desktop runtime.
 

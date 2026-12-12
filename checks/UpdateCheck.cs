@@ -158,7 +158,13 @@ internal static partial class Checks
         package.Create();
         File.Copy(zip, package.Archive);
         package.Extract(UpdateFeed.Current, hash, token);
-        package.Install();
+        using (var transient = File.Open(package.Installed, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var releaseLock = Task.Run(async () => { await Task.Delay(350); transient.Dispose(); });
+            package.Install();
+            await releaseLock;
+        }
+        Must(File.Exists(package.Installed) && new FileInfo(package.Installed).Length > 7, "temporary sharing violation clears during install");
         Must(File.Exists(Path.Combine(root, "frpc.exe")) && File.ReadAllText(unrelated) == "user", "install preserves unrelated files");
         package.Restore();
         Must(File.ReadAllText(package.Installed) == "old app", "startup failure restores old app");

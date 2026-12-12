@@ -112,7 +112,8 @@ public partial class MainWindow : Window
     private void Refresh(bool force = false)
     {
         var next = agent.View(); bool roleChanged = data.Owner != next.Owner;
-        bool changed = force || roleChanged || !data.Devices.SequenceEqual(next.Devices);
+        bool changed = force || roleChanged || !data.Devices.SequenceEqual(next.Devices) ||
+            (next.WaitingForRegistration || next.Removed) && data.Directory != next.Directory;
         if (force || data.Owner != next.Owner || !data.RemovedDevices.SequenceEqual(next.RemovedDevices))
         {
             RemovedSection.Visibility = next.Owner ? Visibility.Visible : Visibility.Collapsed;
@@ -247,7 +248,10 @@ public partial class MainWindow : Window
             SavePort.IsEnabled = false;
             PortHint.Foreground = Brushes.SlateGray;
             PortHint.Text = data.Server == null ? Ui.L("Configure") :
-                data.Removed ? Ui.L("AwaitAllow") : Ui.L("AwaitPort");
+                data.Directory == Agent.Replaced ? Ui.Message(data.Directory) :
+                data.Removed ? Ui.L("AwaitAllow") :
+                data.Directory == Agent.RejoinRequested ? Ui.L("RejoinId", data.Id[..12]) :
+                data.Directory is "等待连接" or "等待主控上线" ? Ui.L("AwaitPort") : Ui.Message(data.Directory);
             return;
         }
         string issue = "";
@@ -329,6 +333,17 @@ public partial class MainWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is not DeviceRow row) return;
         Devices.SelectedItem = row;
+        if (row.ReplacementId is { } candidate)
+        {
+            if (MessageBox.Show(this, Ui.L("RejoinPrompt", row.Name, row.Port, candidate[..12]), Ui.L("RejoinReview"),
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            await Run(async () =>
+            {
+                Check(await Task.Run(() => agent.Execute(new Command("replace", row.Id, row.Port, ReplacementId: candidate))));
+                Refresh(true);
+            });
+            return;
+        }
         if (row.Self || row.PortConflict)
         {
             if (row.PortConflict && data.Owner && !row.Self) { LocalMappingOnly.IsChecked = true; Detail(true); }
