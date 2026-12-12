@@ -54,14 +54,36 @@ internal sealed class BootProfile(string userDirectory)
         ProtectDirectory(Root, true);
         if (!File.Exists(KeyFile))
         {
-            using var output = new FileStream(KeyFile, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            output.Write(RandomNumberGenerator.GetBytes(32));
+            var key = RandomNumberGenerator.GetBytes(32);
+            try { SaveKey(key, replace: false); }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+    }
+    private void SaveKey(byte[] key, bool replace)
+    {
+        byte[] encrypted = ProtectedData.Protect(key, null, DataProtectionScope.LocalMachine);
+        string next = KeyFile + ".next";
+        File.Delete(next);
+        using (var output = new FileStream(next, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            output.Write(encrypted);
             output.Flush(true);
         }
+        File.Move(next, KeyFile, replace);
+    }
+    // Only the lease owner can migrate this key. A tray attaching to a legacy worker
+    // must keep the old channel usable until that worker has actually stopped.
+    internal void UpgradeKey()
+    {
+        byte[] old = File.ReadAllBytes(KeyFile);
+        if (old.Length != 32) return;
+        try { SaveKey(old, replace: true); }
+        finally { CryptographicOperations.ZeroMemory(old); }
     }
     internal byte[] ReadKey()
     {
         var key = File.ReadAllBytes(KeyFile);
+        if (key.Length != 32) key = ProtectedData.Unprotect(key, null, DataProtectionScope.LocalMachine);
         if (key.Length != 32) throw new InvalidDataException("开机连接密钥损坏，请重新启用开机自启动。");
         return key;
     }

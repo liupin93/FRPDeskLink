@@ -75,7 +75,8 @@ internal static partial class Checks
             definition.Principal.LogonType == 5 && definition.Settings.ExecutionTimeLimit == "PT0S" &&
             !definition.Settings.Hidden && !definition.Settings.DisallowStartIfOnBatteries &&
             !definition.Settings.StopIfGoingOnBatteries && definition.Settings.MultipleInstances == 2 &&
-            definition.Actions.Item(1).Arguments == "--background " + sid.Value, "Windows Task Scheduler accepts visible boot task definition in memory");
+            definition.Actions.Item(1).Path == Path.Combine(BootTask.DirectoryFor(sid), "BootHost.exe") &&
+            definition.Actions.Item(1).Arguments == "--background " + sid.Value, "Windows Task Scheduler accepts fixed LocalService boot host in memory");
         string startup = @"Software\FRPDeskLink-Checks-" + Guid.NewGuid().ToString("N");
         string data = Path.Combine(root, "owner");
         string exe = Path.Combine(workspace, "frp", "frpc.exe");
@@ -120,13 +121,26 @@ internal static partial class Checks
             bool staysStopped = false;
             try { _ = new DesktopRuntime(data, exe, startup, scheduler, attach: true); } catch (StoppedAtLoginException) { staysStopped = true; }
             Must(staysStopped, "login cannot relaunch an explicitly stopped instance");
+            var originalKey = boot.ReadKey();
+            string keyPath = Path.Combine(boot.Root, "channel.key");
+            Must(File.ReadAllBytes(keyPath).Length > 32, "IPC key encrypted on first setup");
+            File.WriteAllBytes(keyPath, originalKey);
+            File.WriteAllText(Path.Combine(boot.Root, "managed.json.bak"), server.Token);
             var processInfo = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root };
             foreach (string arg in new[] { workspace, data, "worker" }) processInfo.ArgumentList.Add(arg);
             worker = Process.Start(processInfo)!;
             await Wait("separate background process online before any tray", Online);
+            Must(File.ReadAllBytes(keyPath).Length > 32 && boot.ReadKey().SequenceEqual(originalKey) &&
+                !File.Exists(keyPath + ".bak"), "old IPC key migrated in place without a plaintext backup");
+            Must(!Directory.EnumerateFiles(data, "*.json*", SearchOption.AllDirectories).Any() &&
+                Directory.EnumerateFiles(data, "device.dat*", SearchOption.AllDirectories)
+                    .All(path => !System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains(server.Token)),
+                "boot worker keeps credentials encrypted with no JSON on disk");
             int port = peer.View().Devices.Single(x => x.Id == ownerId).LocalPort;
             using var connection = await OpenMapped(port, 0x41, "127.0.0.2");
+            File.WriteAllText(Path.Combine(data, "managed.json"), server.Token);
             var first = new DesktopRuntime(data, exe, startup, scheduler, attach: true);
+            Must(!Directory.EnumerateFiles(data, "*.json*", SearchOption.AllDirectories).Any(), "tray attach cleans idle user-profile JSON");
             Must(first.Agent is BackgroundClient && first.Agent.Id == ownerId && first.Agent.View().Owner && first.Agent.View().Server!.Token == "", "tray attaches to existing owner and receives no server secret");
             await CheckData(connection, "established session survives tray login");
             var second = new DesktopRuntime(data, exe, startup, scheduler, attach: true);

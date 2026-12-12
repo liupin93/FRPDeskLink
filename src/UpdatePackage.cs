@@ -22,6 +22,7 @@ internal sealed class UpdatePackage(string root, Guid id)
     private string OldFile(string name) => Path.Combine(Stage, "old", name);
     private readonly Dictionary<string, byte[]> digests = new();
     private readonly List<string> changed = new();
+    private ReleaseProof? proof;
 
     private static void CheckPath(string path)
     {
@@ -43,7 +44,7 @@ internal sealed class UpdatePackage(string root, Guid id)
         if (Directory.Exists(Path.Combine(root, "许可证"))) CheckPath(Path.Combine(root, "许可证"));
         using var input = File.OpenRead(Archive);
         UpdateFeed.VerifyBlob(input, blob, token);
-        input.Position = 0;
+        var signed = ReleaseProof.VerifyArchive(input, version, token);
         using var zip = new ZipArchive(input, ZipArchiveMode.Read);
         string prefix = $"FRPDeskLink-{version}-win-x64/";
         if (zip.Entries.Count != Files.Length) throw new InvalidDataException();
@@ -90,7 +91,8 @@ internal sealed class UpdatePackage(string root, Guid id)
             if (output.Length != entry.Length) throw new InvalidDataException();
             digests.Add(name, sha.GetHashAndReset());
         }
-        if (Convert.ToHexString(digests["frpc.exe"]) != BootTask.FrpcSha256) throw new InvalidDataException();
+        if (Convert.ToHexString(digests["frpc.exe"]) != BootTask.FrpcSha256 ||
+            Convert.ToHexString(digests[Client]) != signed.ClientHash) throw new InvalidDataException();
         using var binary = File.OpenRead(NewFile(Client));
         using var image = new PEReader(binary);
         if (image.PEHeaders.CoffHeader.Machine != Machine.Amd64 || image.PEHeaders.IsDll)
@@ -99,7 +101,11 @@ internal sealed class UpdatePackage(string root, Guid id)
         if (info.ProductName != "FRPDeskLink" || info.OriginalFilename != "FRPDeskLink.dll" ||
             new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart) != version || info.FilePrivatePart != 0)
             throw new InvalidDataException();
+        proof = signed;
     }
+
+    internal void PrepareBoot(BootDelivery delivery) =>
+        delivery.Prepare(proof ?? throw new InvalidOperationException(), NewFile(Client));
 
     private static bool Matches(string file, byte[] digest)
     {

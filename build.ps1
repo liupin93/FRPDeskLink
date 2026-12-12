@@ -1,7 +1,14 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param([switch]$SignRelease)
+$ErrorActionPreference = 'Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $project = $PSScriptRoot
 $dist = Join-Path $project 'dist'
+if ($SignRelease) {
+    & (Join-Path $project 'tools\ReleaseKey.ps1') -Action Check
+} else {
+    # Local builds must never replace a signed release.
+    $dist = Join-Path $dist 'local'
+}
 $version = ([xml](Get-Content -LiteralPath (Join-Path $project 'src\FRPDeskLink.csproj') -Raw -Encoding UTF8)).Project.PropertyGroup.Version
 $packageName = "FRPDeskLink-$version-win-x64"
 $package = Join-Path $dist $packageName
@@ -26,10 +33,26 @@ try {
     if ((Get-FileHash -LiteralPath (Join-Path $output 'frpc.exe')).Hash -ne (Get-FileHash -LiteralPath (Join-Path $project 'frp\frpc.exe')).Hash) { throw '随包 frpc 校验失败。' }
     $zip = Join-Path $temporary "$packageName.zip"
     Compress-Archive -LiteralPath $output -DestinationPath $zip -CompressionLevel Optimal
+    if ($SignRelease) {
+        & (Join-Path $project 'tools\ReleaseKey.ps1') -Action Sign -Archive $zip -Executable (Join-Path $output 'FRPDeskLink.exe')
+    }
     [void](New-Item -ItemType Directory -Force -Path $package,(Join-Path $package '许可证'))
     foreach($item in $manifest) { Copy-Item -LiteralPath (Join-Path $output $item) -Destination (Join-Path $package $item) -Force }
-    Copy-Item -LiteralPath $zip -Destination (Join-Path $dist "$packageName.zip") -Force
-    Write-Output (Join-Path $dist "$packageName.zip")
+    # Publish the finished ZIP atomically. Readers may still hold the previous
+    # build open, so never truncate its bytes in place.
+    $destination = Join-Path $dist "$packageName.zip"
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            if ([IO.File]::Exists($destination)) {
+                [IO.File]::Replace($zip,$destination,(Join-Path $temporary 'previous.zip'))
+            } else { [IO.File]::Move($zip,$destination) }
+            break
+        } catch [IO.IOException] {
+            if ($attempt -ge 5 -or ![IO.File]::Exists($zip)) { throw }
+            Start-Sleep -Milliseconds (150 * ($attempt + 1))
+        }
+    }
+    Write-Output $destination
 } finally {
     if(Test-Path -LiteralPath $temporary){
         $resolved=(Resolve-Path -LiteralPath $temporary).Path

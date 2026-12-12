@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.6.1 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-1.6.1-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.7.0 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-1.7.0-win-x64.zip?raw=true)**
 
 Extract the ZIP and run `FRPDeskLink.exe`. The package includes `frpc.exe` and the .NET desktop runtime.
 
@@ -21,7 +21,8 @@ Share the server token only with trusted devices. Desktop sharing is off by defa
 
 ## Everyday use
 
-- **Updates** are available from 1.6.0 onward. Select **New version** at the bottom left to test the GitHub and Gitee mirrors, download, verify and restart. For 1.5.0 and earlier, follow the [manual upgrade steps](docs/UserGuide.en.md) once.
+- **Updates** From 1.7.0, select **New version** to compare mirrors, download, verify the release signature and restart. If Start at boot is enabled on 1.6.x, follow the [manual migration steps](docs/UserGuide.en.md) first to avoid an approval prompt after disconnection.
+- **Configuration protection** Windows DPAPI encrypts server settings and backups. The client sends runtime configuration to frpc through a local pipe and leaves no plaintext runtime JSON files.
 
 - **Language** follows the Windows display language on first launch. Chinese locales use Simplified Chinese. The fallback is English. A selection in **Settings → 语言 / Language** takes effect immediately.
 - **Ports** stay with each device identity. The controller checks for conflicts before a change. You can also adjust a mapping on the connecting PC alone.
@@ -40,7 +41,7 @@ The boot task installer verifies the SHA-256 hash of frpc. This version expects 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The release folder and ZIP appear in `dist`. The ZIP contains only `FRPDeskLink.exe`, `frpc.exe`, the project license and third-party notices. The [user guide](docs/UserGuide.en.md) and [example configuration](examples/frpc.toml) are available separately in the repository.
+Unsigned local builds go to `dist/local` for testing. The ZIP contains only `FRPDeskLink.exe`, `frpc.exe`, the project license and third-party notices. The [user guide](docs/UserGuide.en.md) and [example configuration](examples/frpc.toml) are available separately in the repository.
 
 For development, run `dotnet run --project src/FRPDeskLink.csproj`. Use the single-file release to enable the boot task.
 
@@ -53,9 +54,11 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 Append `ui` to exercise the window and tray, `cleanup` to test canceling and confirming a reset, or `boot` to validate the task definition, background attachment and connection continuity. Checks use synthetic credentials and isolated registry keys. They do not register a real task.
 
-After building, append `update` for offline update checks. The `update-live` check reads both public catalogs and downloads, verifies and extracts a package in the test folder without installing it.
+With a matching signed release in `dist`, append `update` to test signatures, boot selection and rollback. Use `rejoin` for client resets. The `update-live` check needs a signed version from 1.7.0 onward on the public mirrors.
 
 ## Publishing an update
+
+To publish with PowerShell 7.5 or later, run `pwsh -NoProfile -File ./build.ps1 -SignRelease`. Signed builds go to `dist`. The ZIP comment carries an ECDSA P-256 signature. The verification key is in `src/ReleasePublicKey.txt`. Keep the private key and its password separate and outside the repository. See [release signing and backup](docs/Signing.en.md).
 
 Increment the three-part version in `src/FRPDeskLink.csproj`, build and verify the release. Allow the new ZIP in `.gitignore` and update both README links. Publish the same `FRPDeskLink-X.Y.Z-win-x64.zip` under `dist/` on the `main` branch in both repositories. Mirroring the original archive preserves the Git blob ID. Rebuilding the same version for each host can produce different IDs. The current client requires the pinned frpc SHA-256, so plan a compatible migration before changing frpc.
 

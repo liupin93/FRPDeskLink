@@ -34,15 +34,21 @@ internal sealed class DesktopRuntime : IAsyncDisposable
                 try
                 {
                     Task.Run(() => client.Call(new("view"), 2000)).GetAwaiter().GetResult();
-                    Agent = client;
-                    return;
                 }
-                catch (Exception e) when (e is TimeoutException or OperationCanceledException or IOException) { }
-                // A fast login may race the task before its pipe becomes available.
-                try { using var held = boot.Lock(); }
-                catch (IOException) { continue; }
-                if (attach && boot.Enabled && boot.Stopped) throw new StoppedAtLoginException();
-                if (!attach || !boot.Enabled || i >= 3) break;
+                catch (Exception e) when (e is TimeoutException or OperationCanceledException or IOException)
+                {
+                    // A fast login may race the task before its pipe becomes available.
+                    try { using var held = boot.Lock(); }
+                    catch (IOException) { continue; }
+                    if (attach && boot.Enabled && boot.Stopped) throw new StoppedAtLoginException();
+                    if (!attach || !boot.Enabled || i >= 3) break;
+                    continue;
+                }
+                using (new FileStream(Path.Combine(DataDirectory, "device.lock"), FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite, FileShare.None))
+                    Storage.RemoveLegacyRuntime(DataDirectory);
+                Agent = client;
+                return;
             }
             if (!boot.Enabled) boot.Restore();
         }
@@ -66,6 +72,9 @@ internal sealed class DesktopRuntime : IAsyncDisposable
         }
     }
     internal bool Autostart => boot.Enabled;
+    internal bool LegacyWorker => Agent is BackgroundClient && File.Exists(Path.Combine(boot.Root, "managed.json"));
+    internal Task PrepareAutostartUpdate() =>
+        Autostart && tasks is BootTask ? BootTask.EnsureCurrent() : Task.CompletedTask;
     internal bool LegacyLogin => !Autostart && LoginAction != null;
     internal string StartupInfo => Autostart
         ? Agent is BackgroundClient ? "开机任务运行中，已接入后台连接。" : "已启用。下次开机起，无需登录即可上线。"
@@ -76,7 +85,11 @@ internal sealed class DesktopRuntime : IAsyncDisposable
         string? previous = LoginAction;
         if (enable == Autostart)
         {
-            if (enable) LoginAction = TrayCommand;
+            if (enable)
+            {
+                await PrepareAutostartUpdate();
+                LoginAction = TrayCommand;
+            }
             else if (previous != null) LoginAction = null;
             return;
         }

@@ -79,6 +79,8 @@ internal sealed partial class Ui
         ["后台程序目录不能为链接。"] = "The background program folder cannot be a link.",
         ["后台程序目录所有者不正确。"] = "Unexpected owner of the background program folder.",
         ["开机任务不存在，无法更新后台程序。"] = "The boot task is missing. Cannot update the background program.",
+        ["开机任务已禁用。"] = "The boot task is disabled.",
+        ["开机任务更新失败。"] = "Could not migrate the boot task.",
         ["后台程序文件未通过校验，请使用完整的正式发布包。"] = "The background program failed verification. Use the complete release package.",
         ["需要管理员权限。"] = "Administrator privileges are required.",
         ["已有不属于本程序的同名任务，已保留。"] = "Another task has the same name. It was left unchanged.",

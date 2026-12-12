@@ -58,10 +58,11 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
         return acl;
     }
 
-    internal async Task Run()
+    internal async Task Run(Action? started = null)
     {
         if (!profile.Enabled || !profile.Exists) throw new InvalidDataException("未启用开机任务或缺少设备数据。");
         await using var agent = new Agent(profile.Root, exe, background: true);
+        profile.UpgradeKey();
         profile.SetStopped(false);
         var pending = new List<Task>();
         try
@@ -72,7 +73,12 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
                 if (pending.Count >= 12) { await Task.WhenAny(pending); continue; }
                 var pipe = NamedPipeServerStreamAcl.Create(channel.Name, PipeDirection.InOut, 16, PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous, 8192, 8192, acl);
-                try { await pipe.WaitForConnectionAsync(stop.Token); }
+                try
+                {
+                    started?.Invoke();
+                    started = null;
+                    await pipe.WaitForConnectionAsync(stop.Token);
+                }
                 catch { pipe.Dispose(); throw; }
                 pending.Add(Serve(pipe, agent));
             }

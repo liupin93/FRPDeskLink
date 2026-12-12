@@ -51,15 +51,31 @@ internal sealed class Storage(string root, bool machine = false)
 {
     private DataProtectionScope Scope => machine ? DataProtectionScope.LocalMachine : DataProtectionScope.CurrentUser;
     // Delete only files produced by this app. Keep the main identity until the other data has been cleared.
-    private static readonly string[] ProfileFiles = ["candidate.json", "managed.json.next", "managed.json.bak", "managed.json",
-        "device.dat.next", "device.dat.bak", "device.dat"];
+    private static readonly string[] LegacyRuntimeFiles = ["candidate.json", "managed.json.next", "managed.json.bak", "managed.json"];
+    private static readonly string[] ProfileFiles = [.. LegacyRuntimeFiles, "device.dat.next", "device.dat.bak", "device.dat"];
+
+    // Only after loading the authoritative encrypted profile and acquiring its lease.
+    internal static void RemoveLegacyRuntime(string directory)
+    {
+        if (File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint))
+            throw new IOException("数据路径含有重解析点，请核对目录。");
+        foreach (var name in LegacyRuntimeFiles)
+        {
+            string path = Path.Combine(directory, name);
+            if (!File.Exists(path)) continue;
+            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.ReadOnly)) != 0)
+                throw new IOException($"请核对数据目录中的 {name}，它是链接、目录或只读文件。");
+            File.Delete(path);
+        }
+    }
     internal static void ClearProfile(string directory, Action disableStartup, bool boot = false)
     {
         var rootDir = new DirectoryInfo(Path.GetFullPath(directory));
         for (var parent = rootDir; parent != null; parent = parent.Parent)
             if (parent.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException("数据路径含有重解析点，请核对目录。");
-        string[] files = boot ? [.. ProfileFiles, "channel.key", "enabled", "stopped"] :
+        string[] files = boot ? [.. ProfileFiles, "channel.key.next", "channel.key", "enabled", "stopped",
+            BootDelivery.FileName, BootDelivery.FileName + ".next", BootDelivery.FileName + ".bak"] :
             [.. ProfileFiles, Ui.PreferenceFile, Ui.PreferenceFile + ".next"];
         foreach (string name in files.Append("device.lock"))
         {

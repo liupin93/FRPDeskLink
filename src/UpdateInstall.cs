@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Windows;
 
 namespace DeskLink;
 
@@ -22,7 +21,7 @@ internal static class UpdateInstall
 
     // The running version checks the package in a second process. The UI and FRP
     // stay live until the helper has finished extracting and signals readiness.
-    internal static async Task Prepare(UpdateFeed feed, UpdateRelease release, Func<bool> boot,
+    internal static async Task Prepare(UpdateFeed feed, UpdateRelease release, DesktopRuntime runtime,
         IProgress<UpdateProgress> progress, CancellationToken token)
     {
         if (!Portable || release.Version <= UpdateFeed.Current) throw new InvalidOperationException();
@@ -43,7 +42,19 @@ internal static class UpdateInstall
             if (await helper.StandardOutput.ReadLineAsync().WaitAsync(timeout.Token).ConfigureAwait(false) != "ready")
                 throw new InvalidDataException();
             token.ThrowIfCancellationRequested();
-            await helper.StandardInput.WriteLineAsync(boot() ? "install-boot" : "install").ConfigureAwait(false);
+            if (runtime.Autostart)
+            {
+                progress.Report(new(UpdateStep.PreparingBoot));
+                await runtime.PrepareAutostartUpdate().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                await helper.StandardInput.WriteLineAsync("prepare-boot").ConfigureAwait(false);
+                if (await helper.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(60), token).ConfigureAwait(false) != "staged")
+                    throw new IOException();
+            }
+            token.ThrowIfCancellationRequested();
+            var before = runtime.Agent.View();
+            bool online = !before.Removed && before.Network == "FRP 已连接";
+            await helper.StandardInput.WriteLineAsync(online ? "install-online" : "install").ConfigureAwait(false);
             handedOff = true;
         }
         finally
@@ -72,7 +83,8 @@ internal static class UpdateInstall
             !Guid.TryParseExact(dir.Name.Split('-').Last(), "N", out var id) || dir.Name != UpdatePackage.Folder(id))
             return 2;
         var package = new UpdatePackage(dir.Parent.FullName, id);
-        bool boot;
+        BootDelivery? boot = null;
+        bool online;
         try
         {
             using var parent = Process.GetProcessById(pid);
@@ -81,36 +93,44 @@ internal static class UpdateInstall
             Console.WriteLine("ready");
             Console.Out.Flush();
             string? command = Console.ReadLine();
-            if (command is not ("install" or "install-boot")) return 2;
-            boot = command == "install-boot";
+            if (command == "prepare-boot")
+            {
+                boot = new(new BootProfile(DesktopRuntime.DefaultDirectory));
+                package.PrepareBoot(boot);
+                Console.WriteLine("staged");
+                Console.Out.Flush();
+                command = Console.ReadLine();
+            }
+            if (command is not ("install" or "install-online")) throw new InvalidDataException();
+            online = command == "install-online";
             if (!parent.WaitForExit(90000)) throw new TimeoutException();
         }
-        catch (Exception) { return 3; }
+        catch (Exception) { boot?.Clean(); return 3; }
 
-        bool workerChanged = false;
         try
         {
             package.Install();
-            if (boot)
-            {
-                BootTask.Refresh(package.Installed).GetAwaiter().GetResult();
-                workerChanged = true;
-            }
-            Launch(package, id, "updated");
+            boot?.Activate();
+            Launch(package, id, online ? "updated-online" : "updated");
+            boot?.Clean();
             return 0;
         }
         catch (Exception)
         {
+            // Restore the desktop even if a separate boot profile is no longer writable.
+            bool bootRestored = true;
+            try { boot?.Restore(); boot?.Clean(); }
+            catch (Exception) { bootRestored = false; }
             try
             {
                 package.Restore();
-                if (workerChanged) BootTask.Refresh(package.Installed).GetAwaiter().GetResult();
-                Launch(package, id, "restored");
+                Launch(package, id, bootRestored ? "restored" : "check-boot");
             }
             catch (Exception)
             {
-                MessageBox.Show(Ui.L("UpdateRecovery", package.Stage), "FRPDeskLink",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
+                // No modal dialogs on a disconnected desktop. Keep backups for recovery.
+                try { File.WriteAllText(Path.Combine(package.Stage, "recovery.txt"), Ui.L("UpdateRecovery", package.Stage)); }
+                catch (Exception) { }
             }
             return 4;
         }

@@ -146,6 +146,7 @@ internal static partial class Checks
         File.WriteAllText(package.Installed, "old app");
         File.WriteAllText(Path.Combine(root, "LICENSE"), "old license");
         package.Extract(UpdateFeed.Current, hash, token);
+        await CheckSignedUpdate(root, package);
         using (File.Open(package.Installed, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             try { package.Install(); throw new Exception("unexpected lock success"); }

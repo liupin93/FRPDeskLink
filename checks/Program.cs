@@ -46,10 +46,34 @@ internal static partial class Checks
     {
         using var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); return ((IPEndPoint)l.LocalEndpoint).Port;
     }
+    private static FrpProcess Frpc(Agent agent)
+    {
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        return (FrpProcess)typeof(Agent).GetField("frp", fields)!.GetValue(agent)!;
+    }
+    private static System.Text.Json.JsonDocument AppliedConfig(Agent agent)
+    {
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var json = (string?)typeof(FrpProcess).GetField("applied", fields)!.GetValue(Frpc(agent));
+        return System.Text.Json.JsonDocument.Parse(json ?? throw new Exception("missing in-memory config"));
+    }
+    private static async Task CheckPipePrivacy(Agent agent)
+    {
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var config = (FrpConfigPipe)typeof(FrpProcess).GetField("configPipe", fields)!.GetValue(Frpc(agent))!;
+        using var client = new System.IO.Pipes.NamedPipeClientStream(".", Path.GetFileName(config.Path), System.IO.Pipes.PipeDirection.In,
+            System.IO.Pipes.PipeOptions.Asynchronous);
+        using var limit = new CancellationTokenSource(4000);
+        await client.ConnectAsync(limit.Token);
+        int count;
+        try { count = await client.ReadAsync(new byte[1], limit.Token); }
+        catch (IOException) { count = 0; }
+        Must(count == 0, "other process under same user cannot read frpc configuration");
+    }
     internal static int FrpcPid(Agent agent)
     {
         const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-        var frp = (FrpProcess)typeof(Agent).GetField("frp", fields)!.GetValue(agent)!;
+        var frp = Frpc(agent);
         return ((Process)typeof(FrpProcess).GetField("process", fields)!.GetValue(frp)!).Id;
     }
     private static bool HasSessions(Agent agent, string id)
@@ -106,6 +130,8 @@ internal static partial class Checks
     {
         Ui.Use(LanguageChoice.Chinese);
         string workspace = Path.GetFullPath(args[0]); string root = Path.GetFullPath(args[1]);
+        if (args.Length == 4 && args[2] is "handoff" or "outage")
+            return await Handoff(workspace, root, Path.GetFullPath(args[3]), args[2] == "outage");
         if (args.Length > 2 && args[2] is "update" or "update-live")
             return await CheckUpdates(workspace, root, args[2] == "update-live");
         if (args.Length > 2 && args[2] == "worker")
@@ -164,17 +190,27 @@ internal static partial class Checks
             await Task.Delay(3200);
             Must(!solo.View().Owner && solo.View().OwnerId == "" && solo.View().WaitingForRegistration &&
                 solo.View().Directory.Contains("等待主控") && solo.View().Devices[0].Port == 0, "fresh client alone waits without assigning a port");
-            using (var config = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "solo", "managed.json"))))
+            using (var config = AppliedConfig(solo))
             {
                 var names = config.RootElement.GetProperty("proxies").EnumerateArray().Select(p => p.GetProperty("name").GetString()).ToArray();
                 Must(names.SequenceEqual(new[] { FrpProcess.Node(solo.Id) }), "waiting client publishes neither registrar nor desktop");
             }
             string soloId = solo.Id;
+            var directory = Path.Combine(root, "solo");
+            string[] oldFiles = ["managed.json", "managed.json.bak", "managed.json.next", "candidate.json"];
+            Must(oldFiles.All(name => !File.Exists(Path.Combine(directory, name))), "running client has no plaintext configuration files");
+            await CheckPipePrivacy(solo);
             await Close(solo);
+            foreach (string name in oldFiles) File.WriteAllText(Path.Combine(directory, name), "{\"auth\":{\"token\":\"" + token + "\"}}");
+            File.WriteAllText(Path.Combine(directory, "unrelated.json"), "{}");
             var legacyStore = new Storage(Path.Combine(root, "solo"));
             var legacySolo = legacyStore.Load();
             legacyStore.Save(legacySolo with { FormatVersion = 0, Registry = new Registry(soloId, DateTime.UtcNow.Ticks, 1, [new Device(soloId, "C", start + 1)]) });
             solo = New("solo");
+            Must(oldFiles.All(name => !File.Exists(Path.Combine(directory, name))) &&
+                File.Exists(Path.Combine(directory, "unrelated.json")) && solo.Id == soloId &&
+                Directory.EnumerateFiles(directory, "device.dat*").All(path => !Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains(token)),
+                "migration removes legacy plaintext, preserves identity and unrelated files");
             await Wait("untouched 1.2 single-device roster waits for explicit choice", () => solo.View().Network == "FRP 已连接" &&
                 solo.View().OwnerId == "" && solo.View().WaitingForRegistration);
             await Close(solo);
@@ -282,7 +318,7 @@ internal static partial class Checks
             Must(!(await b.Execute(new("readmit", suspendedId))).Ok && !(await c.Execute(new("readmit", suspendedId))).Ok, "only registrar may allow a removed device");
             await Wait("suspended client only contacts the pinned registrar", () =>
             {
-                using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "C", "managed.json")));
+                using var json = AppliedConfig(c);
                 var config = json.RootElement;
                 var visitors = config.GetProperty("visitors");
                 return config.GetProperty("proxies").GetArrayLength() == 0 && visitors.GetArrayLength() == 1

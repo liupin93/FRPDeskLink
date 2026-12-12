@@ -16,7 +16,7 @@ internal record UpdateRelease(Version Version, string Blob, long? Size, Mirror[]
     internal string FileName => Folder + ".zip";
 }
 
-internal enum UpdateStep { Measuring, Downloading, Verifying, Installing }
+internal enum UpdateStep { Measuring, Downloading, Verifying, PreparingBoot, Installing }
 internal record UpdateProgress(UpdateStep Step, Mirror? Source = null, int Percent = -1);
 
 internal sealed class UpdateFeed(HttpClient http)

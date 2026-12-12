@@ -24,6 +24,7 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
     private long portRevision;
     internal long AppliedPortRevision => Interlocked.Read(ref portRevision);
     private Process? process;
+    private FrpConfigPipe? configPipe;
     private volatile string loginDetail = "";
     internal bool DirectoryActive { get; private set; }
     internal bool Published { get; private set; }
@@ -101,31 +102,39 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
             proxies,
             visitors = access
         };
-        string json = JsonSerializer.Serialize(config), serverKey = JsonSerializer.Serialize(server), path = Path.Combine(root, "managed.json");
+        string json = JsonSerializer.Serialize(config), serverKey = JsonSerializer.Serialize(server);
         try
         {
             if (restartForPort || applied != json || process is not { HasExited: false })
             {
-                string candidate = Path.Combine(root, "candidate.json");
-                try
+                using (var candidate = new FrpConfigPipe(json))
+                using (var verify = candidate.Start(path => Start(["verify", "-c", path])))
+                using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
-                    await File.WriteAllTextAsync(candidate, json, ct);
-                    using var verify = Start(["verify", "-c", candidate]);
-                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(7000);
-                    await verify.WaitForExitAsync(limit.Token);
+                    limit.CancelAfter(7000);
+                    try { await verify.WaitForExitAsync(limit.Token); }
+                    catch (OperationCanceledException) { if (!verify.HasExited) verify.Kill(); throw; }
                     if (verify.ExitCode != 0) throw new InvalidDataException("FRP 配置校验失败。");
-                    byte[]? previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
-                    Storage.Write(path, Encoding.UTF8.GetBytes(json));
+                }
+                if (restartForPort || common != serverKey || process is not { HasExited: false })
+                {
+                    Stop();
+                    loginDetail = "";
+                    configPipe = new(json);
+                    process = configPipe.Start(path => Start(["-c", path], true));
+                }
+                else
+                {
+                    configPipe!.Set(json);
                     try
                     {
-                        if (restartForPort || common != serverKey || process is not { HasExited: false }) { Stop(); loginDetail = ""; process = Start(["-c", path], true); }
-                        else { using var response = await Api("reload?strictConfig=true", ct); response.EnsureSuccessStatusCode(); }
-                        applied = json; common = serverKey;
-                        Interlocked.Exchange(ref portRevision, assignedRevision);
+                        using var response = await Api("reload?strictConfig=true", ct);
+                        response.EnsureSuccessStatusCode();
                     }
-                    catch { if (previous != null) Storage.Write(path, previous); throw; }
+                    catch { configPipe.Set(applied!); throw; }
                 }
-                finally { File.Delete(candidate); }
+                applied = json; common = serverKey;
+                Interlocked.Exchange(ref portRevision, assignedRevision);
             }
             using var result = await Api("status", ct); result.EnsureSuccessStatusCode();
             using var doc = JsonDocument.Parse(await result.Content.ReadAsStringAsync(ct));
@@ -172,7 +181,8 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
     private void Stop()
     {
         if (process != null) { try { if (!process.HasExited) { process.Kill(); process.WaitForExit(2500); } } catch (InvalidOperationException) { } process.Dispose(); process = null; }
-        applied = null; Online = Published = DirectoryActive = false;
+        configPipe?.Dispose(); configPipe = null;
+        applied = common = null; Online = Published = DirectoryActive = false;
     }
     public void Dispose() { Stop(); children.Dispose(); http.Dispose(); }
 }

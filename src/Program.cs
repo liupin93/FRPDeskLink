@@ -14,37 +14,46 @@ internal static class Program
             Ui.Use(args[2] == "en" ? LanguageChoice.English : LanguageChoice.Chinese);
             args = args[..2];
         }
-        else if (args is not ["--background", _]) Ui.Load(DesktopRuntime.DefaultDirectory);
+        else if (args is not ["--background" or "--boot-worker", _]) Ui.Load(DesktopRuntime.DefaultDirectory);
         if (args is ["--apply-update", string parent, string version, string blob])
             return UpdateInstall.Apply(parent, version, blob);
         Guid update = default;
-        bool restored = false;
-        if (args is ["--after-update", string session, ("updated" or "restored")] &&
+        bool restored = false, requireOnline = false, checkBoot = false;
+        if (args is ["--after-update", string session, ("updated" or "updated-online" or "restored" or "check-boot")] &&
             Guid.TryParseExact(session, "N", out update) && update != Guid.Empty)
         {
-            restored = args[2] == "restored";
+            checkBoot = args[2] == "check-boot";
+            restored = args[2] == "restored" || checkBoot;
+            requireOnline = args[2] == "updated-online";
             args = [];
         }
-        if (args is [string operation, string user] && operation is "--background" or "--register-boot" or "--unregister-boot" or "--refresh-boot")
+        if (args is [string operation, string user] && operation is "--background" or "--boot-worker" or "--register-boot" or "--unregister-boot" or "--refresh-boot")
         {
             try
             {
                 var owner = new SecurityIdentifier(user);
                 if (!owner.IsAccountSid()) return 2;
-                if (operation == "--background")
+                if (operation is "--background" or "--boot-worker")
                 {
                     if (BootProfile.User != BootProfile.LocalService) return 3;
                     var profile = new BootProfile(BootTask.UserDirectory(owner));
                     profile.CheckDirectory();
-                    var worker = new BackgroundAgent(profile, Path.Combine(AppContext.BaseDirectory, "frpc.exe"), owner);
-                    worker.Run().GetAwaiter().GetResult();
+                    string installation = BootTask.DirectoryFor(owner);
+                    if (operation == "--background")
+                        new BootHost(installation, profile, UpdateFeed.Current).Run(owner).GetAwaiter().GetResult();
+                    else
+                        new BackgroundAgent(profile, Path.Combine(installation, "frpc.exe"), owner).Run(() =>
+                        {
+                            Console.WriteLine("ready");
+                            Console.Out.Flush();
+                        }).GetAwaiter().GetResult();
                 }
                 else BootTask.Configure(owner, operation != "--unregister-boot", operation == "--refresh-boot");
                 return 0;
             }
             catch (Exception e)
             {
-                if (operation != "--background") MessageBox.Show(Ui.L("SetupFailed") + "\n" + Ui.Message(e.Message), "FRPDeskLink");
+                if (operation is not ("--background" or "--boot-worker")) MessageBox.Show(Ui.L("SetupFailed") + "\n" + Ui.Message(e.Message), "FRPDeskLink");
                 return 4;
             }
         }
@@ -77,10 +86,7 @@ internal static class Program
         if (!args.Contains("--tray")) main.Show();
         main.Start();
         if (update != Guid.Empty)
-        {
-            main.ShowUpdateResult(restored);
-            _ = UpdateInstall.Acknowledge(update);
-        }
+            app.Dispatcher.BeginInvoke(() => _ = main.FinishUpdate(update, restored, requireOnline, checkBoot));
         app.Run(); shutdown.Cancel(); return 0;
     }
 }

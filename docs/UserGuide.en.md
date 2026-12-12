@@ -33,16 +33,19 @@ The controller can also share its desktop with registered PCs. **Online · Share
 
 ## Upgrade an existing installation
 
-### Update from within version 1.6.0 or later
+### Update from within version 1.7.0 or later
+
+**Upgrading from 1.6.0 or 1.6.1** can still trigger an approval prompt after the connection closes. For PCs with Start at boot enabled, follow the manual steps below with local access or a separate connection.
 
 1. The tray app checks the [GitHub folder](https://github.com/liupin93/FRPDeskLink/tree/main/dist) and [Gitee folder](https://gitee.com/liup666/FRPDeskLink/tree/main/dist) at startup and every six hours. If neither responds, it retries after 15 minutes. Click the current version at the bottom left to check manually. These requests do not include your FRP server settings.
 2. A blue **New version** button appears when an upgrade is available. **Update & restart** starts the update immediately. The app times a sample of up to 256 KiB from each matching archive and uses the faster source. If a host requires sign-in or the download fails, the app tries another eligible source. Connections stay active during the transfer and verification. Click again to cancel before installation.
-3. After verification, the app exits, replaces its files and restarts. **Desktop sessions forwarded by this PC will disconnect.** Save your work and settings and make sure you have local access. If **Start at boot** is enabled, Windows requests administrator approval to update the protected worker. If installation fails or you decline approval, the app attempts to restore and reopen the previous version.
-4. Verify the version at the bottom left. Your server settings, language, identity, ports and removal history stay in the user profile. If manual recovery is required, retain the backup folder shown in the message and extract the full release. Keep your local data.
+3. Migrating an old boot task requests administrator approval once before disconnecting. Canceling leaves the existing app and connection running. The fixed `BootHost.exe` verifies future workers without prompting during routine updates.
+4. **Remote Desktop connections through this PC will disconnect during the switch.** Save your work first. If the PC was online, the new client waits about 45 seconds for FRP to reconnect. On failure the updater attempts to restore the previous version. Reconnect Remote Desktop when the PC is online.
+5. Verify the version at the bottom left. Your server settings, language, identity, ports and removal history stay in the user profile. If manual recovery is required, retain the `.FRPDeskLink-update-*` backup folder in the application directory and extract the full release. Keep your local data.
 
-The updater checks the Git blob ID, archive inventory, executable version and pinned frpc SHA-256. If IDs disagree for the same version, GitHub takes precedence. Updates rely on the publishing repositories and carry no independent publisher signature. The app does not sign in to either download host.
+The client checks the Git blob ID, the release signature in the ZIP comment, the file inventory, the app version and the pinned frpc SHA-256. For differing blob IDs on the same version, GitHub takes precedence. Missing signatures and modified packages are rejected. This signature is for the in-app updater. Windows can still display an unknown publisher during initial approval. The app does not sign in to either download host.
 
-### Upgrade manually from version 1.5.0 or earlier
+### First migration or manual upgrade
 
 Exiting interrupts sessions forwarded by this PC. Upgrade while you have local access. Keep the current data folder.
 
@@ -60,7 +63,7 @@ On each PC that should come online at boot, select **Settings → Start at boot*
 
 | Action | Result |
 |---|---|
-| Enable | A visible task named `FRPDeskLink - <user SID>` runs under Windows LocalService. The worker and frpc are copied to the protected folder `%ProgramFiles%\FRPDeskLink-<user SID>`. No Windows service or personal Windows password is required. |
+| Enable | A visible task named `FRPDeskLink - <user SID>` runs under Windows LocalService. The fixed boot host and frpc are copied to the protected folder `%ProgramFiles%\FRPDeskLink-<user SID>`. No Windows service or personal Windows password is required. |
 | Restart the PC | The worker connects with the saved identity once the network is available. To access the desktop before sign-in, enable Remote Desktop in Windows and desktop sharing in the app. |
 | Sign in, lock or sign out | The sign-in entry opens the tray and attaches to the existing worker. The worker started at boot keeps its connections during lock and sign-out. |
 | Exit the app | The managed worker and frpc stop. The task remains enabled for the next boot. You can also reopen the app manually. |
@@ -113,7 +116,9 @@ Keep your local data during routine upgrades. If you cleared a client, keep the 
 
 **Import FRP config** reads supported TOML settings, including token authentication and transport options. Confirm external token files only when you recognize the path. Existing proxies, plugins and startup commands remain in the original file. The app reports unsupported required settings during import.
 
-Open **Settings → Local data** to view or copy the current data path. It defaults to `%LOCALAPPDATA%\FRPDeskLink`, separate from the program folder. In regular mode Windows DPAPI protects device state for the current user. Boot mode uses machine-scope DPAPI in the restricted `FRPDeskLink.Boot` subfolder. Access is limited to the user, SYSTEM and LocalService. Keep these files private. The generated frpc configuration contains credentials.
+Open **Settings → Local data** to view or copy the current data path. It defaults to `%LOCALAPPDATA%\FRPDeskLink`, separate from the program folder. In regular mode Windows DPAPI protects device state for the current user. Boot mode uses machine-scope DPAPI in the restricted `FRPDeskLink.Boot` subfolder. Access is limited to the user, SYSTEM and LocalService. Keep these files private. Server addresses, ports, tokens, transport settings and identity credentials are part of the encrypted state.
+
+From 1.7.0, a local in-memory pipe supplies the runtime configuration only to the frpc child process. After loading the device state, the app removes `managed.json`, `managed.json.bak`, `managed.json.next` and `candidate.json` from its data folder. If an older worker is still running, use the manual steps to replace it. Language preferences, startup flags, binaries and signatures stay readable. You manage the original TOML, external token files and independent copies or backups.
 
 After disabling boot startup, the app transfers the latest state back to user-scope protection when the worker stops or on the next manual launch. Keep the subfolder intact until the transfer completes. To return to an earlier, independently managed FRP setup, turn off startup, save and exit. The app leaves unrelated frpc and frps processes alone.
 

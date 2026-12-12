@@ -60,11 +60,12 @@ public partial class MainWindow : Window
     {
         Refresh(true); clock.Start();
         if (data.Server == null) SettingsScreen(); else DeviceScreen();
+        if (runtime.LegacyWorker) ShowNotice(Ui.L("LegacyWorker"), true);
         if (updateFeed != null) Dispatcher.BeginInvoke(() => _ = MonitorUpdates());
     }
     internal void Restore() { TrayPanel.Hide(); Show(); WindowState = WindowState.Normal; Activate(); }
     private void OnClosing(object? sender, CancelEventArgs e) { if (exiting) return; e.Cancel = true; Hide(); }
-    private async Task Exit(bool clearData = false)
+    private async Task Exit(bool clearData = false, bool updating = false)
     {
         if (exiting) return; exiting = true; TrayPanel.Hide(); clock.Stop(); IsEnabled = false;
         updatesLifetime.Cancel();
@@ -80,7 +81,7 @@ public partial class MainWindow : Window
         catch (Exception error)
         {
             string action = clearData ? Ui.L("CleanupFailed", runtime.DataDirectory) : Ui.L("ExitFailed");
-            MessageBox.Show(this, action + "\n" + Ui.Message(error.Message), "FRPDeskLink", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!updating) MessageBox.Show(this, action + "\n" + Ui.Message(error.Message), "FRPDeskLink", MessageBoxButton.OK, MessageBoxImage.Warning);
             if (clearData && runtime.Autostart)
             {
                 exiting = false; IsEnabled = true; clock.Start();

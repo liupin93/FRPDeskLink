@@ -47,6 +47,12 @@ internal sealed partial class Agent : IAgent
             if (shared != null) bootLease = shared.Lock();
             store = shared?.Store ?? new Storage(root, background);
             state = store.Load();
+            Storage.RemoveLegacyRuntime(root);
+            if (shared != null)
+            {
+                Storage.RemoveLegacyRuntime(shared.Root);
+                shared.UpgradeKey();
+            }
             transport = new(state.Identity);
         }
         catch { bootLease?.Dispose(); lease.Dispose(); throw; }

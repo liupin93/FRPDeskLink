@@ -71,12 +71,12 @@ public partial class MainWindow
         });
         try
         {
-            installTask = UpdateInstall.Prepare(updateFeed, available, () => runtime.Autostart, progress, cancel.Token);
+            installTask = UpdateInstall.Prepare(updateFeed, available, runtime, progress, cancel.Token);
             await installTask;
             if (exiting) return;
             updateProgress = new(UpdateStep.Installing);
             RenderUpdate();
-            await Exit();
+            await Exit(updating: true);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
         catch (Exception error)
@@ -102,8 +102,31 @@ public partial class MainWindow
         }
     }
 
-    internal void ShowUpdateResult(bool restored) =>
-        ShowNotice(Ui.L(restored ? "UpdateRestored" : "UpdateComplete", UpdateFeed.Current), restored);
+    internal async Task FinishUpdate(Guid id, bool restored, bool requireOnline, bool checkBoot)
+    {
+        if (requireOnline)
+        {
+            UpdateButton.IsEnabled = false;
+            ShowNotice(Ui.L("UpdateConnecting"));
+            for (int i = 0; i < 90 && !exiting; ++i)
+            {
+                var view = agent.View();
+                if (view.Network == "FRP 已连接" && (!view.Settings.Publish || view.Devices[0].Port == 0 ||
+                    view.Devices[0].Desktop == "已发布")) break;
+                await Task.Delay(500);
+                if (i == 89)
+                {
+                    // The waiting helper restores both copies when startup is not acknowledged.
+                    await Exit(updating: true);
+                    return;
+                }
+            }
+            if (exiting) return;
+            UpdateButton.IsEnabled = true;
+        }
+        ShowNotice(Ui.L(checkBoot ? "UpdateBootFailed" : restored ? "UpdateRestored" : "UpdateComplete", UpdateFeed.Current), restored);
+        await UpdateInstall.Acknowledge(id);
+    }
 
     private void RenderUpdate()
     {
