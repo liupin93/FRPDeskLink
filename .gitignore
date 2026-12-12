@@ -1,0 +1,27 @@
+/.work/
+**/bin/
+**/obj/
+*.user
+
+# Only publish the reviewed ZIP linked from both READMEs.
+/dist/*
+!/dist/FRPDeskLink-1.5.0-win-x64.zip
+
+# Local FRP binaries, design material and environment-specific reports.
+/frp/
+/设计稿/
+/design-qa.md
+/FRP-Remote-Desktop-Design.md
+/计划任务开机上线评估.md
+/验收记录.md
+
+# Local server templates and runtime data may contain credentials.
+/设定sample/
+*.toml
+!/examples/frpc.toml
+**/device.dat*
+**/device.lock
+**/managed.json*
+**/candidate.json
+**/channel.key
+**/FRPDeskLink.Boot/

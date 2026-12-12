@@ -1,0 +1,8 @@
+# 仅作导入示例。请填入自己的服务器信息。
+# Import example only. Replace the placeholders with your own server details.
+serverAddr = "frp.example.net"
+serverPort = 7000
+auth.method = "token"
+auth.token = "replace-with-your-own-token"
+transport.protocol = "tcp"
+transport.tls.enable = true

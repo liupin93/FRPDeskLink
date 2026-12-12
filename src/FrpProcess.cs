@@ -1,0 +1,195 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
+namespace DeskLink;
+
+internal sealed class FrpProcess(string root, string binary) : IDisposable
+{
+    internal const string DirectoryName = "directory-v1";
+    internal const string ReferralName = "registrar-hint-v1";
+    internal static string Node(string id, bool desktop = false) => (desktop ? "desktop-" : "node-") + id;
+    private readonly Dictionary<string, int> visitors = new();
+    private readonly string adminPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+    private readonly HttpClient http = new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) };
+    private readonly ChildJob children = new();
+    private int admin;
+    private string? common, applied;
+    private long portRevision;
+    internal long AppliedPortRevision => Interlocked.Read(ref portRevision);
+    private Process? process;
+    private volatile string loginDetail = "";
+    internal bool DirectoryActive { get; private set; }
+    internal bool Published { get; private set; }
+    internal bool Online { get; private set; }
+    internal string Status { get; private set; } = "等待服务器设置";
+    internal int Visitor(string name) { lock (visitors) return visitors.GetValueOrDefault(name); }
+    private static int Free(HashSet<int> reserved)
+    {
+        for (int i = 0; i < 128; i++)
+        {
+            using var probe = new TcpListener(IPAddress.Loopback, 0); probe.Start();
+            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            if (reserved.Add(port)) return port;
+        }
+        throw new IOException("无法分配内部端口。");
+    }
+    internal async Task Update(LocalState state, string id, int control, int desktop, CancellationToken ct)
+    {
+        if (state.Server == null) { Stop(); Status = "等待服务器设置"; return; }
+        long assignedRevision = state.Registry.Find(id)?.PortRevision ?? 0;
+        bool restartForPort = assignedRevision > 0 && assignedRevision != AppliedPortRevision;
+        bool suspended = state.Registry.Blocked(id);
+        ServerOptions server = state.Server;
+        byte[] key = Convert.FromHexString(server.GroupKey);
+        string Secret(string name) => Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(name)));
+        var reserved = state.Registry.List.Select(x => x.Port).Concat(state.Mappings.Values).Concat(server.LegacyPorts ?? []).Append(state.Settings.Target).ToHashSet();
+        if (admin == 0) admin = Free(reserved);
+        reserved.Add(admin);
+        List<object> proxies = [], access = [];
+        void Proxy(string name, int port) => proxies.Add(new { name, type = "stcp", secretKey = Secret(name), localIP = "127.0.0.1", localPort = port });
+        if (!suspended)
+        {
+            Proxy(Node(id), control);
+            // Only the designated registrar can publish the enrollment entry.
+            if (state.Registry.Owner == id) Proxy(DirectoryName, control);
+            else if (state.Registry.Find(id) != null) Proxy(ReferralName, control);
+            if (state.Settings.Publish && state.Registry.Find(id) != null) Proxy(Node(id, true), desktop);
+        }
+        lock (visitors)
+        {
+            HashSet<string> wanted = suspended
+                ? [state.Registry.Owner.Length == 0 ? DirectoryName : Node(state.Registry.Owner)]
+                : state.Registry.List.Where(x => x.Id != id).SelectMany(x => new[] { Node(x.Id), Node(x.Id, true) }).ToHashSet();
+            if (!suspended && state.Registry.Owner.Length == 0)
+            {
+                wanted.Add(DirectoryName);
+                wanted.Add(ReferralName);
+            }
+            else if (state.Registry.Owner.Length != 0 && state.Registry.Owner != id)
+                wanted.Add(Node(state.Registry.Owner));
+            foreach (var old in visitors.Keys.Except(wanted).ToArray()) visitors.Remove(old);
+            reserved.UnionWith(visitors.Values);
+            foreach (string name in wanted.Order())
+            {
+                if (!visitors.TryGetValue(name, out int port)) visitors[name] = port = Free(reserved);
+                access.Add(new { name = "v-" + name, type = "stcp", serverName = name, secretKey = Secret(name), bindAddr = "127.0.0.1", bindPort = port });
+            }
+        }
+        var config = new
+        {
+            serverAddr = server.Host,
+            serverPort = server.Port,
+            user = server.Namespace,
+            clientID = id,
+            loginFailExit = false,
+            auth = new { method = "token", token = server.Token, additionalScopes = server.Scopes ?? [] },
+            transport = new
+            {
+                protocol = server.Protocol,
+                tcpMux = server.TcpMux,
+                tls = new { enable = server.Tls, serverName = server.TlsName, disableCustomTLSFirstByte = server.DisableCustomTlsFirstByte }
+            },
+            log = new { to = "console", level = "warn" },
+            webServer = new { addr = "127.0.0.1", port = admin, user = "desklink", password = adminPassword },
+            proxies,
+            visitors = access
+        };
+        string json = JsonSerializer.Serialize(config), serverKey = JsonSerializer.Serialize(server), path = Path.Combine(root, "managed.json");
+        try
+        {
+            if (restartForPort || applied != json || process is not { HasExited: false })
+            {
+                string candidate = Path.Combine(root, "candidate.json");
+                try
+                {
+                    await File.WriteAllTextAsync(candidate, json, ct);
+                    using var verify = Start(["verify", "-c", candidate]);
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(7000);
+                    await verify.WaitForExitAsync(limit.Token);
+                    if (verify.ExitCode != 0) throw new InvalidDataException("FRP 配置校验失败。");
+                    byte[]? previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
+                    Storage.Write(path, Encoding.UTF8.GetBytes(json));
+                    try
+                    {
+                        if (restartForPort || common != serverKey || process is not { HasExited: false }) { Stop(); loginDetail = ""; process = Start(["-c", path], true); }
+                        else { using var response = await Api("reload?strictConfig=true", ct); response.EnsureSuccessStatusCode(); }
+                        applied = json; common = serverKey;
+                        Interlocked.Exchange(ref portRevision, assignedRevision);
+                    }
+                    catch { if (previous != null) Storage.Write(path, previous); throw; }
+                }
+                finally { File.Delete(candidate); }
+            }
+            using var result = await Api("status", ct); result.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await result.Content.ReadAsStringAsync(ct));
+            var live = new HashSet<string>();
+            foreach (var family in doc.RootElement.EnumerateObject())
+                foreach (var proxy in family.Value.EnumerateArray())
+                    if (proxy.GetProperty("status").GetString() == "running") live.Add(proxy.GetProperty("name").GetString() ?? "");
+            bool Has(string name) => live.Contains(name) || live.Contains(server.Namespace + "." + name);
+            Online = Has(Node(id)); DirectoryActive = Has(DirectoryName); Published = Has(Node(id, true));
+            Status = suspended ? "本机已被移除，等待重新允许" : Online ? "FRP 已连接" : loginDetail != "" ? loginDetail : "FRP 登录或注册中";
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            Online = Published = DirectoryActive = false;
+            Status = e is InvalidDataException ? e.Message : loginDetail != "" ? loginDetail : "FRP 未连接，请检查服务器、认证和网络";
+        }
+    }
+    private Task<HttpResponseMessage> Api(string path, CancellationToken ct)
+    {
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes("desklink:" + adminPassword)));
+        return http.GetAsync($"http://127.0.0.1:{admin}/api/{path}", ct);
+    }
+    private Process Start(string[] args, bool readStatus = false)
+    {
+        var info = new ProcessStartInfo(binary) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string a in args) info.ArgumentList.Add(a);
+        var p = Process.Start(info) ?? throw new IOException("无法启动随包 frpc.exe。");
+        try
+        {
+            children.Attach(p);
+            if (readStatus) { p.OutputDataReceived += ReadStatus; p.ErrorDataReceived += ReadStatus; }
+            p.BeginOutputReadLine(); p.BeginErrorReadLine(); return p;
+        }
+        catch { try { p.Kill(); } catch (InvalidOperationException) { } p.Dispose(); throw; }
+    }
+    private void ReadStatus(object sender, DataReceivedEventArgs args)
+    {
+        string line = args.Data ?? "";
+        if (line.Contains("token in login", StringComparison.OrdinalIgnoreCase) || line.Contains("authentication failed", StringComparison.OrdinalIgnoreCase))
+            loginDetail = "FRP 认证失败，请核对服务器令牌";
+        else if (line.Contains("dial tcp", StringComparison.OrdinalIgnoreCase) || line.Contains("no such host", StringComparison.OrdinalIgnoreCase))
+            loginDetail = "FRP 服务器不可达，请核对地址、端口和网络";
+    }
+    private void Stop()
+    {
+        if (process != null) { try { if (!process.HasExited) { process.Kill(); process.WaitForExit(2500); } } catch (InvalidOperationException) { } process.Dispose(); process = null; }
+        applied = null; Online = Published = DirectoryActive = false;
+    }
+    public void Dispose() { Stop(); children.Dispose(); http.Dispose(); }
+}
+internal sealed class ChildJob : IDisposable
+{
+    [DllImport("kernel32", SetLastError = true)] private static extern SafeFileHandle CreateJobObject(IntPtr sa, string? name);
+    [DllImport("kernel32", SetLastError = true)] private static extern bool SetInformationJobObject(SafeFileHandle h, int c, ref Limits limits, uint size);
+    [DllImport("kernel32", SetLastError = true)] private static extern bool AssignProcessToJobObject(SafeFileHandle h, IntPtr p);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Limits
+    {
+        public long ProcessTime, JobTime; public uint Flags; public UIntPtr Min, Max; public uint Count; public UIntPtr Affinity; public uint Priority, Scheduling;
+        public ulong Reads, Writes, Other, ReadBytes, WriteBytes, OtherBytes; public UIntPtr Mem, JobMem, Peak, PeakJob;
+    }
+    private readonly SafeFileHandle handle = CreateJobObject(IntPtr.Zero, null);
+    internal ChildJob() { var info = new Limits { Flags = 0x2000 }; if (!SetInformationJobObject(handle, 9, ref info, (uint)Marshal.SizeOf<Limits>())) throw new System.ComponentModel.Win32Exception(); }
+    internal void Attach(Process p) { if (!AssignProcessToJobObject(handle, p.Handle)) throw new System.ComponentModel.Win32Exception(); }
+    public void Dispose() => handle.Dispose();
+}
+

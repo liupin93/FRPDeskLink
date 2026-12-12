@@ -1,0 +1,113 @@
+# FRPDeskLink user guide
+
+[简体中文](UserGuide.zh-CN.md) · [Project home](../README.en.md) · [Apache-2.0](../LICENSE)
+
+FRPDeskLink is a tray application for 64-bit Windows 10 or later. One PC acts as the controller. It keeps the device list and assigns stable access ports. Each PC creates local FRP STCP connections to the desktops it can access. The package includes frpc 0.68.1. Windows Remote Desktop handles sign-in.
+
+## Choose a language
+
+On first launch, including after an upgrade from a version without language preferences, the app uses the current Windows user's display language. Chinese variants, including Traditional Chinese, select Simplified Chinese. All other languages select English.
+
+Open **Settings → 语言 / Language** and choose **English**, **简体中文** or **Use system language**. The change applies immediately, even before you configure a server. It preserves unsaved fields and active connections. You do not need to click **Save settings**.
+
+Each Windows user has their own preference in `%LOCALAPPDATA%\FRPDeskLink\ui-language.txt`. Choosing **Use system language** removes that override. On subsequent launches, the app reads the Windows display language again. Other computers keep their own preferences. Windows controls the language of system dialogs, including credential prompts, file pickers and administrator approval.
+
+## Connect two PCs
+
+You need a working FRP server (frps) and two trusted PCs. In this example, A manages the group and you want to access B's desktop from A.
+
+1. Extract the entire ZIP to a permanent folder on each PC. Run `FRPDeskLink.exe` as your usual Windows user. Keep `frpc.exe` next to it. The .NET desktop runtime is included.
+2. On A, open **Settings**. Enter the server address, server port, authentication token and a unique device name. Alternatively, choose **Import FRP config**. If you need a template, download the [example configuration](../examples/frpc.toml) from the repository and replace the placeholders in a local copy. Select **Use this PC as the controller** and click **Save settings**.
+3. On B, use the same server and authentication settings and a different device name. Leave the controller option unchecked. Select **Share this desktop with the group** and save. Windows on B must support Remote Desktop hosting and have it enabled. Check **Windows Remote Desktop** and the listening port in Settings. FRPDeskLink leaves Windows firewall rules and Remote Desktop settings unchanged.
+4. On A, open **Devices**, find B and click **Connect**. You can also select B and use **Copy address** in the Windows Remote Desktop client (`mstsc`). Verify the certificate and sign in with an account authorized on **B**. FRPDeskLink does not store Windows passwords.
+
+The controller can also share its desktop with registered PCs. **Online · Shared** means that the PC recently responded and published its FRP endpoint. **Connect** also checks for a Remote Desktop response. A successful desktop connection clears an earlier tunnel error, including when connecting directly with mstsc. A port conflict clears once the local listener can bind.
+
+## Understand the controller
+
+- On A, the first row reads **This PC · Controller**. On another PC, **This PC** identifies the current computer and **Controller** identifies A.
+- A new PC C waits with a **Pending** port while A is offline. An enrolled B can tell C which controller to wait for. C registers automatically when A returns. Clients never promote themselves.
+- Registered B and C can still use cached addresses while A is offline. New registrations and group-wide access port changes require A.
+- Select one controller per group. The app refuses a second controller when the first one is reachable. The FRP server does not keep a permanent device list. A fresh installation cannot identify an existing controller when the whole group is offline. Leave it waiting as a client.
+- If a PC is still unassigned and is meant to be the first controller, select the controller option in Settings and save.
+
+## Upgrade an existing installation
+
+Exiting interrupts sessions forwarded by this PC. Upgrade while you have local access. Keep the current data folder.
+
+1. If a boot task is enabled, turn off **Start at boot** in the old version and save. The task uses a separate copy of the program. Replacing the extracted files alone leaves that copy unchanged.
+2. Exit the old version from the tray. Extract the full new release into the original program folder. Open it as the same Windows user.
+3. Verify the device name, controller and ports. Enable **Start at boot** again and save if you want the new version to run before sign-in.
+
+Since version 1.4, the app converts older `device.dat` files before use. It validates the original identity, device list and ports, writes a temporary file and reads it back before replacing the original. A rotating backup holds the previous file. If decryption or validation fails, or the file comes from a newer unsupported version, startup stops and leaves it intact. Keep the data for diagnosis.
+
+Existing groups retain the controller, identities, ports and removal history. An untouched, automatically created single-PC list from 1.2 returns to the waiting state. Select the controller option if that PC should manage the group. A manually designated controller keeps its role.
+
+## Start before Windows sign-in
+
+On each PC that should come online at boot, select **Settings → Start at boot**, click **Save settings** and approve the Windows administrator prompt. A legacy sign-in entry keeps its old behavior until you opt in.
+
+| Action | Result |
+|---|---|
+| Enable | A visible task named `FRPDeskLink - <user SID>` runs under Windows LocalService. The worker and frpc are copied to the protected folder `%ProgramFiles%\FRPDeskLink-<user SID>`. No Windows service or personal Windows password is required. |
+| Restart the PC | The worker connects with the saved identity once the network is available. To access the desktop before sign-in, enable Remote Desktop in Windows and desktop sharing in the app. |
+| Sign in, lock or sign out | The sign-in entry opens the tray and attaches to the existing worker. The worker started at boot keeps its connections during lock and sign-out. |
+| Exit the app | The managed worker and frpc stop. The task remains enabled for the next boot. You can also reopen the app manually. |
+| Turn off and save | With administrator approval, the app removes the task and sign-in entry. Current connections last until exit. Program files still in use may remain in the protected folder. |
+
+To verify, leave the target at the Windows sign-in screen and wait for network access. From another PC, check its status and connect to the usual address. After sign-in, check Settings for confirmation that the tray attached to the background process. If the task failed, the tray can attempt to reconnect at sign-in. Check **Last Run Result** in Task Scheduler.
+
+## Choose the right port
+
+If B has port 7002, run mstsc **on A** with `127.0.0.1:7002` to reach B. The loopback address belongs to the PC making the connection.
+
+| Example | Purpose |
+|---|---|
+| 7000 | The server port that both PCs use to reach frps. Use your actual server configuration. |
+| 7002 | B's assigned **Access port**. The **Address** column on A shows the exact local endpoint to use. |
+| 3389 | The usual Windows RDP listening port on B. Changing the access port leaves this setting alone. |
+
+STCP uses the existing FRP connection. You do not need to expose the desktop ports on the public server.
+
+- **Starting port** defaults to 7001. Initial allocation skips assigned and reserved ports. A stable device identity keeps the port across restarts and renames.
+- To change how others reach this PC, use **Edit port** on the first row. The controller checks the requested port and preserves the previous assignment on a conflict.
+- To change another PC's assignment, select it on the controller, enter an **Access port** and click **Save port**. The controller checks the group and its own local listeners. Only the target restarts frpc. Sessions involving that PC may briefly disconnect. The controller shows a pending change until the target confirms it.
+- For an offline target, the latest assignment on the controller takes effect when the target reconnects, even if its old port is free.
+- If another program is using the local port, free it and wait for a retry, or choose **Resolve** and set a free **Local port**. On the controller, select **Change the mapping on this PC only** first. A local override takes precedence over future group assignments. The previous mapping is kept if a new local port cannot bind. Existing local overrides from older versions are preserved.
+
+For example, A is connected to B when A changes C's port from 7003 to 7004. Only C restarts frpc. A's session with B can continue. Once the update reaches A, use `127.0.0.1:7004` for C unless A has a local override. Always use the **Address** shown on the connecting PC.
+
+## Tray and exit
+
+Minimize or close the window to keep the app in the tray. Click or right-click the blue monitor icon to see local status and the number of other PCs online. Choose **Open FRPDeskLink**, **Settings** or **Exit and stop connections**. Press Esc or click outside to dismiss the panel. Double-click the icon to open the main window. Explicit exit releases the local listeners and stops the frpc processes managed by the app.
+
+## Remove or readmit a device
+
+Only share the FRP server token with trusted users. Desktop sharing starts off. Each device uses a local certificate to prove its identity. Registration and desktop traffic use STCP without a separate dashboard account.
+
+On the controller, select the PC in **Devices** and choose **Remove**. Devices close related sessions and release mappings as they receive the update. Offline devices can keep cached permissions until they synchronize.
+
+1. On the controller, open **Settings → Removed devices**. Click **Allow** at the end of the relevant row. Repeat for other rows as needed. To identify an older unnamed record, compare its first 12 characters with **Settings → Device ID** on that PC.
+2. Keep the controller online. A running client registers again automatically. An offline client rejoins when it next connects. It keeps its identity and requests its previous port if available. Check the new assignment in **Devices**. While removed, the client only checks for readmission through the private registration channel.
+
+## Import, data protection and reset
+
+**Import FRP config** reads supported TOML settings, including token authentication and transport options. Confirm external token files only when you recognize the path. Existing proxies, plugins and startup commands remain in the original file. The app reports unsupported required settings during import.
+
+Open **Settings → Local data** to view or copy the current data path. It defaults to `%LOCALAPPDATA%\FRPDeskLink`, separate from the program folder. In regular mode Windows DPAPI protects device state for the current user. Boot mode uses machine-scope DPAPI in the restricted `FRPDeskLink.Boot` subfolder. Access is limited to the user, SYSTEM and LocalService. Keep these files private. The generated frpc configuration contains credentials.
+
+After disabling boot startup, the app transfers the latest state back to user-scope protection when the worker stops or on the next manual launch. Keep the subfolder intact until the transfer completes. To return to an earlier, independently managed FRP setup, turn off startup, save and exit. The app leaves unrelated frpc and frps processes alone.
+
+To reset this PC, select **Clear local data and exit…**, review the warning and choose **Clear and exit**. This removes the startup entries, disconnects sessions, clears saved server credentials, identity, device list, language preference, port records and backups, then exits. Declining administrator approval leaves the task and data in place. Unrelated user files remain. The next launch starts with a fresh setup.
+
+**Clearing the controller also deletes its registration list and removal history.** Other PCs may need to register again. To restore one removed device, use **Allow** and keep both profiles.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| FRP is connected but the controller is unavailable | Confirm the controller is online, the server and credentials match and the device has permission to join. Keep only one controller. |
+| Online · Private | Enable desktop sharing on the target and save. Check Windows Remote Desktop there. |
+| Shared but unable to connect | Check the target's RDP listener and network. If Windows asks for credentials, check the account and its sign-in permissions on the target. |
+| Port in use | Choose **Resolve** on the connecting PC, set a free local port and copy the updated address. |
+| Offline until sign-in | Check the boot task, network availability before sign-in and the last task result. |
