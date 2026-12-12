@@ -20,8 +20,9 @@ public partial class MainWindow : Window
     private DeviceRow? selected;
     private ServerOptions? baseline;
     private bool exiting, switching, busy, disableLegacy;
-    internal MainWindow(DesktopRuntime runtime)
+    internal MainWindow(DesktopRuntime runtime, UpdateFeed? updates = null)
     {
+        updateFeed = updates;
         this.runtime = runtime; agent = runtime.Agent; data = agent.View();
         InitializeComponent();
         LanguagePicker.SelectedIndex = (int)Ui.Choice;
@@ -46,7 +47,7 @@ public partial class MainWindow : Window
             if (!exiting) Refresh();
         };
         Closing += OnClosing; StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) Hide(); };
-        Application.Current.SessionEnding += (_, _) => { exiting = true; clock.Stop(); tray.Visible = false; };
+        Application.Current.SessionEnding += (_, _) => { exiting = true; updatesLifetime.Cancel(); clock.Stop(); tray.Visible = false; };
         Closed += (_, _) => { tray.Dispose(); shellIcon.Dispose(); TrayPanel.CloseForExit(); };
     }
     private static System.Drawing.Icon IconForTray()
@@ -59,12 +60,18 @@ public partial class MainWindow : Window
     {
         Refresh(true); clock.Start();
         if (data.Server == null) SettingsScreen(); else DeviceScreen();
+        if (updateFeed != null) Dispatcher.BeginInvoke(() => _ = MonitorUpdates());
     }
     internal void Restore() { TrayPanel.Hide(); Show(); WindowState = WindowState.Normal; Activate(); }
     private void OnClosing(object? sender, CancelEventArgs e) { if (exiting) return; e.Cancel = true; Hide(); }
     private async Task Exit(bool clearData = false)
     {
         if (exiting) return; exiting = true; TrayPanel.Hide(); clock.Stop(); IsEnabled = false;
+        updatesLifetime.Cancel();
+        if (installTask != null)
+        {
+            try { await installTask; } catch (Exception) { /* Cancellation or download failure. */ }
+        }
         try
         {
             if (clearData) await runtime.ClearDataAndStop();
@@ -74,7 +81,14 @@ public partial class MainWindow : Window
         {
             string action = clearData ? Ui.L("CleanupFailed", runtime.DataDirectory) : Ui.L("ExitFailed");
             MessageBox.Show(this, action + "\n" + Ui.Message(error.Message), "FRPDeskLink", MessageBoxButton.OK, MessageBoxImage.Warning);
-            if (clearData && runtime.Autostart) { exiting = false; IsEnabled = true; clock.Start(); return; }
+            if (clearData && runtime.Autostart)
+            {
+                exiting = false; IsEnabled = true; clock.Start();
+                updatesLifetime.Dispose();
+                updatesLifetime = new();
+                if (updateFeed != null) _ = MonitorUpdates();
+                return;
+            }
         }
         tray.Visible = false; Close(); Application.Current.Shutdown();
     }
@@ -161,6 +175,7 @@ public partial class MainWindow : Window
         }
         // Do not reload the form, submit a settings command or reconnect the agent.
         UpdateSettingsText();
+        RenderUpdate();
         Refresh(true);
         Devices.Items.Refresh();
         RemovedList.Items.Refresh();

@@ -64,7 +64,8 @@ internal static class WindowCheck
             var peerRuntime = new DesktopRuntime(Path.Combine(root, "peer"), frpc, testStartupKey);
             var remote = peerRuntime.Agent;
             Agent? secondPeer = null;
-            var window = new MainWindow(runtime) { ShowActivated = false };
+            using var catalog = Checks.MockUpdates();
+            var window = new MainWindow(runtime, new UpdateFeed(catalog)) { ShowActivated = false };
             async Task Until(Func<bool> ok, string step)
             {
                 for (int i = 0; i < 150; i++) { if (ok()) { Console.WriteLine("PASS " + step); return; } await Task.Delay(200); }
@@ -106,6 +107,8 @@ internal static class WindowCheck
                 {
                     window.Start();
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    await Until(() => window.UpdateButton.IsVisible && window.UpdateButton.IsEnabled &&
+                        window.UpdateTitle.Text == "新版本 1.10.0", "lower-left update link in the main window");
                     async Task Pick(LanguageChoice choice)
                     {
                         window.LanguagePicker.SelectedIndex = (int)choice;
@@ -115,6 +118,8 @@ internal static class WindowCheck
                             throw new Exception($"incomplete localization: {window.SettingsTitle.Text} / {window.Devices.Columns[1].Header} / {window.TrayPanel.Title}");
                     }
                     await Pick(LanguageChoice.English);
+                    if (window.UpdateTitle.Text != "New version 1.10.0" || window.UpdateCaption.Text != "Update & restart")
+                        throw new Exception("update language did not change");
                     if (runtime.Agent.View().Server != null || window.Apply.Content as string != "Save settings" ||
                         window.TrayPanel.Connection.Text != "Not set up") throw new Exception("English before initial configuration");
                     Capture("settings-en");

@@ -73,6 +73,7 @@ internal sealed partial class Ui
         ["开机后启动 FRPDeskLink 连接。可在 FRPDeskLink 设置中取消开机自启动。"] = "Connect FRPDeskLink at boot. To turn this off, clear Start at boot in FRPDeskLink settings.",
         ["后台程序目录不能为链接。"] = "The background program folder cannot be a link.",
         ["后台程序目录所有者不正确。"] = "Unexpected owner of the background program folder.",
+        ["开机任务不存在，无法更新后台程序。"] = "The boot task is missing. Cannot update the background program.",
         ["后台程序文件未通过校验，请使用完整的正式发布包。"] = "The background program failed verification. Use the complete release package.",
         ["需要管理员权限。"] = "Administrator privileges are required.",
         ["已有不属于本程序的同名任务，已保留。"] = "Another task has the same name. It was left unchanged.",

@@ -49,6 +49,15 @@
         <TextBlock DockPanel.Dock="Top" Text="FRPDeskLink" Margin="5,0,0,26" FontFamily="Segoe UI" FontSize="19" FontWeight="SemiBold" Foreground="#14395F"/>
         <Button DockPanel.Dock="Bottom" Content="{ui:Tr Exit}" Click="QuitClick" AutomationProperties.AutomationId="QuitApplication" HorizontalContentAlignment="Left" Margin="0,6,3,0"/>
         <TextBlock DockPanel.Dock="Bottom" x:Name="LocalName" Margin="6" Foreground="#485D73" TextTrimming="CharacterEllipsis"/>
+        <Button DockPanel.Dock="Bottom" x:Name="UpdateButton" Click="UpdateClick" Visibility="Collapsed"
+                HorizontalContentAlignment="Center" Margin="0,0,3,5" Padding="3,6" FontSize="12">
+          <StackPanel>
+            <TextBlock x:Name="UpdateTitle" TextAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"/>
+            <TextBlock x:Name="UpdateCaption" TextAlignment="Center" TextWrapping="Wrap" FontSize="11"/>
+            <ProgressBar x:Name="UpdateBar" Height="3" Width="96" Margin="0,5,0,1" Visibility="Collapsed"
+                         Foreground="White" Background="#609BE0" BorderThickness="0"/>
+          </StackPanel>
+        </Button>
         <StackPanel>
           <Button x:Name="DevicesNav" Click="DevicesClick" Style="{StaticResource NavigationButton}" Tag="&#xE772;" Content="{ui:Tr Devices}"/>
           <Button x:Name="SettingsNav" Click="SettingsClick" Style="{StaticResource NavigationButton}" Tag="&#xE713;" Content="{ui:Tr Settings}"/>

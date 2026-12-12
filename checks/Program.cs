@@ -106,6 +106,8 @@ internal static partial class Checks
     {
         Ui.Use(LanguageChoice.Chinese);
         string workspace = Path.GetFullPath(args[0]); string root = Path.GetFullPath(args[1]);
+        if (args.Length > 2 && args[2] is "update" or "update-live")
+            return await CheckUpdates(workspace, root, args[2] == "update-live");
         if (args.Length > 2 && args[2] == "worker")
         {
             var background = new BackgroundAgent(new BootProfile(root), Path.Combine(workspace, "frp", "frpc.exe"), BootProfile.User);

@@ -18,7 +18,7 @@ internal sealed class BootTask : IBootTask
 {
     private const int LogonServiceAccount = 5;
     private const string Source = "FRPDeskLink.Boot.v1";
-    private const string FrpcSha256 = "3C1E9A6F9EABBE41D3A515819E3E4B5FD8CA340A84971C017479E9E25B75845D";
+    internal const string FrpcSha256 = "3C1E9A6F9EABBE41D3A515819E3E4B5FD8CA340A84971C017479E9E25B75845D";
     internal static string Name(SecurityIdentifier sid) => "FRPDeskLink - " + sid.Value;
     internal static string DirectoryFor(SecurityIdentifier sid) =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "FRPDeskLink-" + sid.Value);
@@ -31,15 +31,18 @@ internal sealed class BootTask : IBootTask
         return Path.Combine(value, "AppData", "Local", "FRPDeskLink");
     }
 
-    public async Task Change(bool enable)
+    public Task Change(bool enable) => Request(enable ? "--register-boot" : "--unregister-boot", Environment.ProcessPath!);
+    internal static Task Refresh(string installed) => Request("--refresh-boot", installed);
+
+    private static async Task Request(string action, string executable)
     {
         var owner = BootProfile.User;
-        if (enable && !string.Equals(UserDirectory(owner), DesktopRuntime.DefaultDirectory, StringComparison.OrdinalIgnoreCase))
+        if (action != "--unregister-boot" && !string.Equals(UserDirectory(owner), DesktopRuntime.DefaultDirectory, StringComparison.OrdinalIgnoreCase))
             throw new IOException("开机任务需要本机标准用户数据目录，当前目录已重定向。");
-        var start = new ProcessStartInfo(Environment.ProcessPath!)
+        var start = new ProcessStartInfo(executable)
         {
-            UseShellExecute = true, Verb = "runas", WorkingDirectory = AppContext.BaseDirectory,
-            Arguments = (enable ? "--register-boot " : "--unregister-boot ") + owner.Value + (Ui.English ? " en" : " zh")
+            UseShellExecute = true, Verb = "runas", WorkingDirectory = Path.GetDirectoryName(executable)!,
+            Arguments = action + " " + owner.Value + (Ui.English ? " en" : " zh")
         };
         try
         {
@@ -120,7 +123,7 @@ internal sealed class BootTask : IBootTask
         }
         finally { File.Delete(temp); }
     }
-    internal static void Configure(SecurityIdentifier owner, bool enable)
+    internal static void Configure(SecurityIdentifier owner, bool enable, bool refresh = false)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
@@ -151,6 +154,15 @@ internal sealed class BootTask : IBootTask
         }
         if (File.Exists(Path.Combine(AppContext.BaseDirectory, "FRPDeskLink.dll")))
             throw new InvalidOperationException("请从单文件正式发布包启用开机任务。");
+        if (refresh)
+        {
+            // Keep the registered task, its owner and its triggers. Only refresh its protected binaries.
+            if (existing is null || !Directory.Exists(path)) throw new IOException("开机任务不存在，无法更新后台程序。");
+            SecureFolder(path);
+            InstallFile(Path.Combine(AppContext.BaseDirectory, "frpc.exe"), Path.Combine(path, "frpc.exe"), FrpcSha256);
+            InstallFile(Environment.ProcessPath!, Path.Combine(path, "FRPDeskLink.exe"));
+            return;
+        }
         var definition = Definition((object)service, owner, path);
         string acl = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGX;;;" + owner.Value + ")";
         bool newFolder = !Directory.Exists(path);

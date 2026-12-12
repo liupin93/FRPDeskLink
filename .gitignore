@@ -3,9 +3,11 @@
 **/obj/
 *.user
 
-# Only publish the reviewed ZIP linked from both READMEs.
+# Allow only reviewed ZIP packages, never extracted files or update staging folders.
 /dist/*
 !/dist/FRPDeskLink-1.5.0-win-x64.zip
+!/dist/FRPDeskLink-1.6.0-win-x64.zip
+**/.FRPDeskLink-update-*/
 
 # Local FRP binaries, design material and environment-specific reports.
 /frp/

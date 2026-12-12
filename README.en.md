@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.5.0 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-1.5.0-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.6.0 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-1.6.0-win-x64.zip?raw=true)**
 
 Extract the ZIP and run `FRPDeskLink.exe`. The package includes `frpc.exe` and the .NET desktop runtime.
 
@@ -20,6 +20,8 @@ Extract the ZIP and run `FRPDeskLink.exe`. The package includes `frpc.exe` and t
 Share the server token only with trusted devices. Desktop sharing is off by default. FRPDeskLink uses STCP so you do not need a public desktop port for each PC.
 
 ## Everyday use
+
+- **Updates** are available from 1.6.0 onward. Select **New version** at the bottom left to test the GitHub and Gitee mirrors, download, verify and restart. For 1.5.0 and earlier, follow the [manual upgrade steps](docs/UserGuide.en.md) once.
 
 - **Language** follows the Windows display language on first launch. Chinese locales use Simplified Chinese. The fallback is English. A selection in **Settings → 语言 / Language** takes effect immediately.
 - **Ports** stay with each device identity. The controller checks for conflicts before a change. You can also adjust a mapping on the connecting PC alone.
@@ -50,6 +52,12 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 ```
 
 Append `ui` to exercise the window and tray, `cleanup` to test canceling and confirming a reset, or `boot` to validate the task definition, background attachment and connection continuity. Checks use synthetic credentials and isolated registry keys. They do not register a real task.
+
+After building, append `update` for offline update checks. The `update-live` check reads both public catalogs and downloads, verifies and extracts a package in the test folder without installing it.
+
+## Publishing an update
+
+Increment the three-part version in `src/FRPDeskLink.csproj`, build and verify the release. Allow the new ZIP in `.gitignore` and update both README links. Publish the same `FRPDeskLink-X.Y.Z-win-x64.zip` under `dist/` on the `main` branch in both repositories. Mirroring the original archive preserves the Git blob ID. Rebuilding the same version for each host can produce different IDs. The current client requires the pinned frpc SHA-256, so plan a compatible migration before changing frpc.
 
 ## License
 

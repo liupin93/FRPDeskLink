@@ -9,13 +9,23 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (args.SequenceEqual(new[] { "--version" })) { Console.WriteLine("FRPDeskLink " + typeof(Program).Assembly.GetName().Version); return 0; }
-        if (args is [("--register-boot" or "--unregister-boot"), _, ("en" or "zh")])
+        if (args is [("--register-boot" or "--unregister-boot" or "--refresh-boot"), _, ("en" or "zh")])
         {
             Ui.Use(args[2] == "en" ? LanguageChoice.English : LanguageChoice.Chinese);
             args = args[..2];
         }
         else if (args is not ["--background", _]) Ui.Load(DesktopRuntime.DefaultDirectory);
-        if (args is [string operation, string user] && operation is "--background" or "--register-boot" or "--unregister-boot")
+        if (args is ["--apply-update", string parent, string version, string blob])
+            return UpdateInstall.Apply(parent, version, blob);
+        Guid update = default;
+        bool restored = false;
+        if (args is ["--after-update", string session, ("updated" or "restored")] &&
+            Guid.TryParseExact(session, "N", out update) && update != Guid.Empty)
+        {
+            restored = args[2] == "restored";
+            args = [];
+        }
+        if (args is [string operation, string user] && operation is "--background" or "--register-boot" or "--unregister-boot" or "--refresh-boot")
         {
             try
             {
@@ -29,7 +39,7 @@ internal static class Program
                     var worker = new BackgroundAgent(profile, Path.Combine(AppContext.BaseDirectory, "frpc.exe"), owner);
                     worker.Run().GetAwaiter().GetResult();
                 }
-                else BootTask.Configure(owner, operation == "--register-boot");
+                else BootTask.Configure(owner, operation != "--unregister-boot", operation == "--refresh-boot");
                 return 0;
             }
             catch (Exception e)
@@ -50,8 +60,9 @@ internal static class Program
         }
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         MainWindow main;
-        try { main = new MainWindow(new DesktopRuntime(attach)); }
+        try { main = new MainWindow(new DesktopRuntime(attach), UpdateInstall.Portable ? UpdateFeed.Default : null); }
         catch (StoppedAtLoginException) { return 0; }
+        catch (Exception) when (update != Guid.Empty) { return 1; }
         catch (Exception e) { MessageBox.Show(Ui.L("StartupFailed") + "\n" + Ui.Message(e.Message), "FRPDeskLink"); return 1; }
         using var shutdown = new CancellationTokenSource();
         _ = Task.Run(async () =>
@@ -65,6 +76,11 @@ internal static class Program
         });
         if (!args.Contains("--tray")) main.Show();
         main.Start();
+        if (update != Guid.Empty)
+        {
+            main.ShowUpdateResult(restored);
+            _ = UpdateInstall.Acknowledge(update);
+        }
         app.Run(); shutdown.Cancel(); return 0;
     }
 }

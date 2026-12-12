@@ -33,6 +33,17 @@ The controller can also share its desktop with registered PCs. **Online · Share
 
 ## Upgrade an existing installation
 
+### Update from within version 1.6.0 or later
+
+1. The tray app checks the [GitHub folder](https://github.com/liupin93/FRPDeskLink/tree/main/dist) and [Gitee folder](https://gitee.com/liup666/FRPDeskLink/tree/main/dist) at startup and every six hours. If neither responds, it retries after 15 minutes. Click the current version at the bottom left to check manually. These requests do not include your FRP server settings.
+2. A blue **New version** button appears when an upgrade is available. **Update & restart** starts the update immediately. The app times a sample of up to 256 KiB from each matching archive and uses the faster source. If a host requires sign-in or the download fails, the app tries another eligible source. Connections stay active during the transfer and verification. Click again to cancel before installation.
+3. After verification, the app exits, replaces its files and restarts. **Desktop sessions forwarded by this PC will disconnect.** Save your work and settings and make sure you have local access. If **Start at boot** is enabled, Windows requests administrator approval to update the protected worker. If installation fails or you decline approval, the app attempts to restore and reopen the previous version.
+4. Verify the version at the bottom left. Your server settings, language, identity, ports and removal history stay in the user profile. If manual recovery is required, retain the backup folder shown in the message and extract the full release. Keep your local data.
+
+The updater checks the Git blob ID, archive inventory, executable version and pinned frpc SHA-256. If IDs disagree for the same version, GitHub takes precedence. Updates rely on the publishing repositories and carry no independent publisher signature. The app does not sign in to either download host.
+
+### Upgrade manually from version 1.5.0 or earlier
+
 Exiting interrupts sessions forwarded by this PC. Upgrade while you have local access. Keep the current data folder.
 
 1. If a boot task is enabled, turn off **Start at boot** in the old version and save. The task uses a separate copy of the program. Replacing the extracted files alone leaves that copy unchanged.
