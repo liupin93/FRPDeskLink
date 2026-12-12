@@ -8,6 +8,8 @@ FRPDeskLink is a tray application for 64-bit Windows 10 or later. One PC acts as
 
 On first launch, including after an upgrade from a version without language preferences, the app uses the current Windows user's display language. Chinese variants, including Traditional Chinese, select Simplified Chinese. All other languages select English.
 
+Starting with 1.7.1, import errors for duplicate settings, invalid server ports and missing token files appear in your chosen language. Device names and configuration keys stay unchanged so you can match them to their source. If the app encounters an unrecognized system error, include the displayed error code when reporting the issue.
+
 Open **Settings → 语言 / Language** and choose **English**, **简体中文** or **Use system language**. The change applies immediately, even before you configure a server. It preserves unsaved fields and active connections. You do not need to click **Save settings**.
 
 Each Windows user has their own preference in `%LOCALAPPDATA%\FRPDeskLink\ui-language.txt`. Choosing **Use system language** removes that override. On subsequent launches, the app reads the Windows display language again. Other computers keep their own preferences. Windows controls the language of system dialogs, including credential prompts, file pickers and administrator approval.

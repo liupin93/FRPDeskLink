@@ -32,6 +32,7 @@ internal sealed partial class Ui
         ["上次连接桌面通道超时，请检查网络后重试。"] = "The last desktop connection timed out. Check your network and try again.",
         ["上次连接未通过身份验证，请检查双方的服务器和认证设置。"] = "Authentication failed. Check the server settings and credentials on both PCs.",
         ["上次未能建立桌面通道，请检查对端发布状态或网络。"] = "Could not open the desktop connection. Check desktop sharing and the network.",
+        ["桌面通道未确认，请检查对端发布状态或网络。"] = "Could not verify the desktop connection. Check desktop sharing and the network.",
         ["已移除"] = "Removed",
         ["在线"] = "Online",
         ["离线"] = "Offline",
@@ -138,22 +139,28 @@ internal sealed partial class Ui
         (@"^模板含暂不支持的设置：(.+)。原文件未修改。$", "Unsupported setting “$1”. The original file was not changed.")
     ];
 
-    internal static string Message(string value)
+    internal static string Message(string value) =>
+        string.IsNullOrEmpty(value) ? "" : KnownMessage(value) ?? L("UnknownMessage");
+
+    // Only display recognized messages, even when the UI language is Chinese.
+    // A peer or worker can send text in another language or raw exception details.
+    private static string? KnownMessage(string value)
     {
-        if (!English || value.Length == 0) return value;
-        if (Messages.TryGetValue(value, out var translated)) return translated;
+        if (Messages.TryGetValue(value, out var translated)) return English ? translated : value;
         if (value == "本机已被移除，等待主控重新允许。") return L("RoleRemoved");
         const string prefix = "新服务器未通过登录验证。", suffix = "。原设置已保留。";
         if (value.StartsWith(prefix, StringComparison.Ordinal) && value.EndsWith(suffix, StringComparison.Ordinal))
         {
+            if (value.Length <= prefix.Length + suffix.Length) return L("LoginFailed");
             string detail = value[prefix.Length..^suffix.Length];
-            return "Server login failed. " + Messages.GetValueOrDefault(detail, detail) + " Previous settings kept.";
+            if (!Messages.TryGetValue(detail, out var reason)) return L("LoginFailed");
+            return English ? "Server login failed. " + reason + " Previous settings kept." : value;
         }
         foreach (var (pattern, replacement) in Parameterized)
         {
             var match = Regex.Match(value, pattern, RegexOptions.CultureInvariant);
-            if (match.Success) return match.Result(replacement);
+            if (match.Success) return English ? match.Result(replacement) : value;
         }
-        return value;
+        return null;
     }
 }

@@ -1,9 +1,13 @@
 using DeskLink;
+using System.ComponentModel;
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 
 internal static partial class Checks
 {
-    private static void CheckLanguages(string directory)
+    private static void CheckLanguages(string workspace, string directory)
     {
         Directory.CreateDirectory(directory);
         bool English(string code, LanguageChoice choice = LanguageChoice.System) =>
@@ -29,8 +33,99 @@ internal static partial class Checks
             Ui.Message("对端 RDP 未监听，请检查远程桌面设置和实际 RDP 端口。").StartsWith("RDP is not listening") &&
             Ui.Message("新服务器未通过登录验证。FRP 认证失败，请核对服务器令牌。原设置已保留。").Contains("FRP authentication failed"),
             "localized protocol messages preserve names and ports");
+        CheckTranslations(workspace);
+        CheckErrorLanguages(directory);
         Storage.ClearProfile(directory, () => { });
         Must(!Directory.Exists(directory), "profile cleanup clears preference");
         Ui.Use(LanguageChoice.Chinese);
+    }
+
+    private static void CheckTranslations(string workspace)
+    {
+        static T Resource<T>(string name) => (T)typeof(Ui).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var labels = Resource<Dictionary<string, (string Zh, string En)>>("Labels");
+        var messages = Resource<Dictionary<string, string>>("Messages");
+        static bool Han(string text) => Regex.IsMatch(text, @"[\u4e00-\u9fff]");
+        static string Slots(string text) => string.Join(",", Regex.Matches(text, @"\{\d+\}").Select(m => m.Value).Order());
+        foreach (var (key, (zh, en)) in labels)
+            if (!Han(zh) || Han(en) || string.IsNullOrWhiteSpace(en) || Slots(zh) != Slots(en))
+                throw new Exception("Missing translation or inconsistent placeholders: " + key);
+        Must(Enum.GetNames<ClientError>().Concat(Enum.GetNames<UpdateStep>()).All(labels.ContainsKey),
+            $"{labels.Count} bilingual resources, error codes and update steps");
+        Must(messages.All(p => Han(p.Key) && !Han(p.Value) && p.Value.Length > 0 && Ui.Message(p.Key) == p.Value),
+            $"{messages.Count} translated agent and legacy messages");
+
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(workspace, "src")))
+        {
+            if (Path.GetExtension(file) is not (".cs" or ".xaml")) continue;
+            string source = File.ReadAllText(file);
+            foreach (Match m in Regex.Matches(source, @"(?:\{ui:Tr |Ui\.L\("")(\w+)"))
+                if (!labels.ContainsKey(m.Groups[1].Value)) throw new Exception("Missing UI resource: " + m.Value);
+            // Flag new literal errors that would silently fall through to the generic message.
+            foreach (Match m in Regex.Matches(source, @"(?:new \w+Exception\(|new(?: Response)?\(false, )""([^""\r\n]+)""(?=[,)])"))
+                if (Han(m.Groups[1].Value) && Ui.Message(m.Groups[1].Value) == Ui.L("UnknownMessage"))
+                    throw new Exception("Untranslated error: " + m.Groups[1].Value);
+        }
+        string[] dynamicMessages =
+        [
+            "端口 7003 已由 PC-2 使用，原端口仍然有效。", "端口 7003 已由 PC-2 使用。", "端口 7003 已由本机其他入口保留。",
+            "本地端口 7003 已由旧入口或桌面服务保留", "本地端口 7003 被占用或不可绑定", "本地端口 7003 已被占用，原端口仍有效。",
+            "请核对数据目录中的 device.dat，它是链接、目录或只读文件。", "模板含暂不支持的设置：unexpected。原文件未修改。"
+        ];
+        var rules = Resource<(string Pattern, string Replacement)[]>("Parameterized");
+        Must(rules.All(rule => dynamicMessages.Any(m => Regex.IsMatch(m, rule.Pattern))) &&
+            dynamicMessages.All(m => !Han(Ui.Message(m)) && Ui.Message(m) != Ui.L("UnknownMessage")),
+            "all dynamic translation rules have matching examples");
+        Ui.Use(LanguageChoice.Chinese);
+        Must(messages.Keys.Concat(dynamicMessages).All(m => Ui.Message(m) == m), "preserve original Chinese messages");
+    }
+
+    private static void CheckErrorLanguages(string directory)
+    {
+        string path = Path.Combine(directory, "errors.toml");
+        Exception ImportFailure(string config, bool consent = true)
+        {
+            File.WriteAllText(path, config);
+            try { TemplateImport.Read(path, _ => consent); }
+            catch (Exception e) { return e; }
+            throw new Exception("Invalid configuration accepted");
+        }
+        const string tokenFile = "auth.tokenSource.type='file'\nauth.tokenSource.file.path='missing.txt'";
+        try
+        {
+            // Raise once, then display the same errors in both languages.
+            var duplicate = ImportFailure("serverPort=1\nserverPort=2");
+            var duplicateToken = ImportFailure("auth.token='hidden-value'\n[auth]\ntoken='other-value'");
+            var ports = new[] { "0", "65536", "99999999999999999", "abc" }.Select(p => ImportFailure("serverPort=" + p)).ToArray();
+            var missing = ImportFailure(tokenFile);
+            var canceled = ImportFailure(tokenFile, false);
+            var badValue = ImportFailure("auth.token='");
+            foreach (var choice in new[] { LanguageChoice.English, LanguageChoice.Chinese })
+            {
+                Ui.Use(choice);
+                Must(Ui.Error(duplicate) == Ui.L("DuplicateSetting", "serverPort") &&
+                    Ui.Error(duplicateToken) == Ui.L("DuplicateSetting", "auth.token") &&
+                    ports.All(e => Ui.Error(e) == Ui.L("InvalidServerPort")) && Ui.Error(badValue) == Ui.L("InvalidConfig") &&
+                    Ui.Error(missing) == Ui.L("TokenFileMissing") && Ui.Error(canceled).Contains(Ui.English ? "canceled" : "已取消"),
+                    "import errors, token file consent and no credential values " + choice);
+                Must(Ui.Error(new Win32Exception(5)) == Ui.L("AccessDenied") &&
+                    Ui.Error(new COMException("raw", unchecked((int)0x80070005))) == Ui.L("AccessDenied") &&
+                    Ui.Error(new UnauthorizedAccessException()) == Ui.L("AccessDenied") &&
+                    Ui.Error(new IOException("raw", unchecked((int)0x80070020))) == Ui.L("FileBusy") &&
+                    Ui.Error(new FileNotFoundException()) == Ui.L("FileMissing") &&
+                    Ui.Error(new System.Net.Sockets.SocketException(10061)) == Ui.L("NetworkFailure") &&
+                    Ui.Error(new TimeoutException()) == Ui.L("Timeout"), "system errors " + choice);
+                var unknown = new Exception("外部错误 / raw credential details");
+                Must(Ui.Error(unknown) == Ui.L("UnexpectedError", $"0x{unknown.HResult:X8}") &&
+                    Ui.Error(new Win32Exception(9999, "raw")) == Ui.L("UnexpectedError", "9999") &&
+                    Ui.Error(new AgentReplyException(unknown.Message)) == Ui.L("UnknownMessage") &&
+                    Ui.Error(new AgentReplyException("端口 7003 已由 PC-2 使用。")).Contains("PC-2") &&
+                    Ui.Message(unknown.Message) == Ui.L("UnknownMessage") &&
+                    Ui.Message("新服务器未通过登录验证。" + unknown.Message + "。原设置已保留。") == Ui.L("LoginFailed") &&
+                    Ui.Message("桌面通道未确认，请检查对端发布状态或网络。").Contains(Ui.English ? "verify the desktop" : "桌面通道未确认"),
+                    "localized fallback and legacy desktop error " + choice);
+            }
+        }
+        finally { File.Delete(path); }
     }
 }

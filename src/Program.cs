@@ -53,7 +53,7 @@ internal static class Program
             }
             catch (Exception e)
             {
-                if (operation is not ("--background" or "--boot-worker")) MessageBox.Show(Ui.L("SetupFailed") + "\n" + Ui.Message(e.Message), "FRPDeskLink");
+                if (operation is not ("--background" or "--boot-worker")) MessageBox.Show(Ui.L("SetupFailed") + "\n" + Ui.Error(e), "FRPDeskLink");
                 return 4;
             }
         }
@@ -72,7 +72,7 @@ internal static class Program
         try { main = new MainWindow(new DesktopRuntime(attach), UpdateInstall.Portable ? UpdateFeed.Default : null); }
         catch (StoppedAtLoginException) { return 0; }
         catch (Exception) when (update != Guid.Empty) { return 1; }
-        catch (Exception e) { MessageBox.Show(Ui.L("StartupFailed") + "\n" + Ui.Message(e.Message), "FRPDeskLink"); return 1; }
+        catch (Exception e) { MessageBox.Show(Ui.L("StartupFailed") + "\n" + Ui.Error(e), "FRPDeskLink"); return 1; }
         using var shutdown = new CancellationTokenSource();
         _ = Task.Run(async () =>
         {

@@ -122,6 +122,14 @@ internal static class WindowCheck
                         throw new Exception("update language did not change");
                     if (runtime.Agent.View().Server != null || window.Apply.Content as string != "Save settings" ||
                         window.TrayPanel.Connection.Text != "Not set up") throw new Exception("English before initial configuration");
+                    window.ServerPort.Text = "invalid";
+                    Click("Apply");
+                    await Until(() => window.Notice.Text == "Enter a whole number for the port.", "English validation in the settings page");
+                    await Pick(LanguageChoice.Chinese);
+                    Click("Apply");
+                    await Until(() => window.Notice.Text == "端口需要填写整数。", "Chinese validation after switching languages");
+                    await Pick(LanguageChoice.English);
+                    window.ServerPort.Text = "7000";
                     Capture("settings-en");
                     ((TextBox)window.FindName("Host")).Text = "127.0.0.1"; ((TextBox)window.FindName("ServerPort")).Text = port.ToString();
                     ((PasswordBox)window.FindName("Token")).Password = "synthetic-ui-credential";

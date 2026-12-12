@@ -4,7 +4,7 @@
 
 FRPDeskLink 是一款适用于 Windows 10 及以上 x64 系统的远程桌面托盘工具。它通过已有的 FRP 服务器连接组内电脑。你可以在设备列表里选一台电脑，直接打开 Windows 远程桌面。
 
-**[下载 FRPDeskLink 1.7.0 · Windows x64（ZIP，约 70 MB）](dist/FRPDeskLink-1.7.0-win-x64.zip?raw=true)**
+**[下载 FRPDeskLink 1.7.1 · Windows x64（ZIP，约 70 MB）](dist/FRPDeskLink-1.7.1-win-x64.zip?raw=true)**
 
 解压后运行 `FRPDeskLink.exe`。包内已包含 `frpc.exe` 和 .NET 桌面运行时。
 
@@ -54,7 +54,7 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 在命令末尾追加 `ui` 可验证窗口和托盘，`cleanup` 验证取消与确认清理，`boot` 验证计划任务定义、后台接入和连接保持。测试使用模拟凭据及独立注册表项，不会注册真实任务。
 
-仓库内有对应的正式签名 ZIP 时，追加 `update` 可验证签名、后台副本选择和回滚。`rejoin` 验证清空后的重新登记。`update-live` 会从公开目录下载最新包并验证，要求远端已有 1.7.0 或更高的签名版本。
+追加 `language` 可单独检查中英文资源、配置导入和错误提示，无需启动 FRP。仓库内有对应的正式签名 ZIP 时，追加 `update` 可验证签名、后台副本选择和回滚。`rejoin` 验证清空后的重新登记。`update-live` 会从公开目录下载最新包并验证，要求远端已有 1.7.0 或更高的签名版本。
 
 ## 发布更新
 

@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.7.0 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-1.7.0-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.7.1 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-1.7.1-win-x64.zip?raw=true)**
 
 Extract the ZIP and run `FRPDeskLink.exe`. The package includes `frpc.exe` and the .NET desktop runtime.
 
@@ -54,7 +54,7 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 Append `ui` to exercise the window and tray, `cleanup` to test canceling and confirming a reset, or `boot` to validate the task definition, background attachment and connection continuity. Checks use synthetic credentials and isolated registry keys. They do not register a real task.
 
-With a matching signed release in `dist`, append `update` to test signatures, boot selection and rollback. Use `rejoin` for client resets. The `update-live` check needs a signed version from 1.7.0 onward on the public mirrors.
+Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. With a matching signed release in `dist`, append `update` to test signatures, boot selection and rollback. Use `rejoin` for client resets. The `update-live` check needs a signed version from 1.7.0 onward on the public mirrors.
 
 ## Publishing an update
 

@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows;
@@ -81,7 +80,7 @@ public partial class MainWindow : Window
         catch (Exception error)
         {
             string action = clearData ? Ui.L("CleanupFailed", runtime.DataDirectory) : Ui.L("ExitFailed");
-            if (!updating) MessageBox.Show(this, action + "\n" + Ui.Message(error.Message), "FRPDeskLink", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!updating) MessageBox.Show(this, action + "\n" + Ui.Error(error), "FRPDeskLink", MessageBoxButton.OK, MessageBoxImage.Warning);
             if (clearData && runtime.Autostart)
             {
                 exiting = false; IsEnabled = true; clock.Start();
@@ -277,13 +276,13 @@ public partial class MainWindow : Window
     {
         if (busy) return; busy = true; ShowNotice(""); IsEnabled = false;
         try { await action(); }
-        catch (Exception e) { ShowNotice(Ui.Message(e.Message), error: true); }
+        catch (Exception e) { ShowNotice(Ui.Error(e), error: true); }
         finally { busy = false; IsEnabled = true; Refresh(); Detail(false); }
     }
-    private static void Check(Response r) { if (!r.Ok) throw new InvalidOperationException(r.Message); }
+    private static void Check(Response r) { if (!r.Ok) throw new AgentReplyException(r.Message); }
     private async void ApplyClick(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        int Number(TextBox box) => int.TryParse(box.Text, out int value) ? Values.Port(value) : throw new InvalidDataException(Ui.L("Integer"));
+        int Number(TextBox box) => int.TryParse(box.Text, out int value) ? Values.Port(value) : throw new ClientException(ClientError.Integer);
         var s = (baseline ?? new ServerOptions("", 7000, "")) with
         {
             Host = Host.Text.Trim(),
@@ -292,7 +291,7 @@ public partial class MainWindow : Window
             Tls = Tls.IsChecked == true,
             Protocol = (string)((ComboBoxItem)Protocol.SelectedItem).Content
         };
-        if (data.Server != null && s.Token == "" && (s.Host != data.Server.Host || s.Port != data.Server.Port)) throw new InvalidDataException(Ui.L("Reenter"));
+        if (data.Server != null && s.Token == "" && (s.Host != data.Server.Host || s.Port != data.Server.Port)) throw new ClientException(ClientError.Reenter);
         var cfg = new Settings(Values.Name(MachineName.Text), Number(StartPort), Number(Target), Publish.IsChecked == true);
         var cd = new Command("settings", Settings: cfg, Server: s, MakeOwner: MakeOwner.IsChecked == true);
         // Keep the UI responsive while verifying frpc or persisting state.
@@ -305,17 +304,24 @@ public partial class MainWindow : Window
             {
                 Auto.IsChecked = runtime.Autostart;
                 UpdateAutoHelp();
-                throw new InvalidOperationException(Ui.L("SavedConnection", Ui.Message(error.Message)));
+                ShowNotice(Ui.L("SavedConnection", Ui.Error(error)), error: true);
+                return;
             }
         }
         DeviceScreen(); ShowNotice(changed ? enable ? Ui.L("BootEnabled") : Ui.L("BootDisabled") : Ui.L("Saved"));
     });
     private void ImportClick(object sender, RoutedEventArgs e)
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "FRP TOML (*.toml)|*.toml", CheckFileExists = true };
-        if (dlg.ShowDialog(this) != true) return;
-        try { baseline = TemplateImport.Read(dlg.FileName, file => MessageBox.Show(this, Ui.L("ReadFile", file), Ui.L("ImportTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes); LoadServer(baseline); ShowNotice(Ui.L("Imported", baseline.LegacyPorts?.Length ?? 0)); }
-        catch (Exception error) { ShowNotice(error is JsonException or FormatException ? Ui.L("InvalidConfig") : Ui.Message(error.Message), error: true); }
+        try
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "FRP TOML (*.toml)|*.toml", CheckFileExists = true };
+            if (dlg.ShowDialog(this) != true) return;
+            baseline = TemplateImport.Read(dlg.FileName, file => MessageBox.Show(this, Ui.L("ReadFile", file),
+                Ui.L("ImportTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes);
+            LoadServer(baseline);
+            ShowNotice(Ui.L("Imported", baseline.LegacyPorts?.Length ?? 0));
+        }
+        catch (Exception error) { ShowNotice(Ui.Error(error), error: true); }
     }
     private async void PortClick(object sender, RoutedEventArgs e) => await Run(async () =>
     {
@@ -352,7 +358,7 @@ public partial class MainWindow : Window
         }
         await Run(async () =>
         {
-            if (row.Live && row.Desktop == "未发布") throw new InvalidDataException(Ui.L("PeerPrivate"));
+            if (row.Live && row.Desktop == "未发布") throw new ClientException(ClientError.PeerPrivate);
             int port = await Map(row);
             var test = await Task.Run(() => agent.TestDesktop(row.Id)); Check(test);
             var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "mstsc.exe")) { UseShellExecute = false };

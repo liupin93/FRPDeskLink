@@ -143,7 +143,8 @@ internal static partial class Checks
         if (args.Length > 2 && args[2] == "boot") return await CheckBoot(workspace, root);
         if (args.Length > 2 && args[2] is "ui" or "cleanup") return WindowCheck.Run(workspace, root, args[2] == "cleanup");
         Directory.CreateDirectory(root);
-        CheckLanguages(Path.Combine(root, "language"));
+        CheckLanguages(workspace, Path.Combine(root, "language"));
+        if (args.Length > 2 && args[2] == "language") return 0;
         CheckProfileCleanup(Path.Combine(root, "cleanup-storage"));
         CheckUpgrade(Path.Combine(root, "legacy-storage"));
         var clients = new List<Agent>();
