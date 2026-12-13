@@ -61,6 +61,7 @@
         <StackPanel>
           <Button x:Name="DevicesNav" Click="DevicesClick" Style="{StaticResource NavigationButton}" Tag="&#xE772;" Content="{ui:Tr Devices}"/>
           <Button x:Name="SettingsNav" Click="SettingsClick" Style="{StaticResource NavigationButton}" Tag="&#xE713;" Content="{ui:Tr Settings}"/>
+          <Button x:Name="AboutNav" Click="AboutClick" Style="{StaticResource NavigationButton}" Tag="&#xE946;" Content="{ui:Tr About}"/>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -68,7 +69,7 @@
       <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid x:Name="DevicesPage" Margin="22,20,22,14">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,16"><TextBlock DockPanel.Dock="Left" x:Name="DeviceTitle" Text="{ui:Tr DeviceList}" FontSize="25" FontWeight="SemiBold"/>
+        <DockPanel Margin="0,0,0,16"><TextBlock DockPanel.Dock="Left" Text="{ui:Tr DeviceList}" FontSize="25" FontWeight="SemiBold"/>
           <TextBlock x:Name="SyncState" Margin="10,0,0,0" HorizontalAlignment="Right" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" Foreground="#526579" TextTrimming="CharacterEllipsis"/></DockPanel>
         <DataGrid Grid.Row="1" x:Name="Devices" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserSortColumns="False"
           AutoGenerateColumns="False" HeadersVisibility="Column" IsReadOnly="True" SelectionMode="Single" GridLinesVisibility="Horizontal"
@@ -99,6 +100,11 @@
           </DataGrid.Columns>
         </DataGrid>
         <Border Grid.Row="2" Background="White" BorderBrush="#D7E0EB" BorderThickness="1" CornerRadius="6" Padding="14" Margin="0,12,0,0">
+          <Border.Style><Style TargetType="Border"><Style.Triggers>
+            <DataTrigger Binding="{Binding Visibility, ElementName=AssistPanel}" Value="Visible">
+              <Setter Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
+          </Style.Triggers></Style></Border.Style>
           <StackPanel><TextBlock x:Name="DetailTitle" TextTrimming="CharacterEllipsis" FontSize="17" FontWeight="SemiBold" Text="{ui:Tr Detail}" Margin="0,0,0,9"/>
             <CheckBox x:Name="LocalMappingOnly" Content="{ui:Tr MapOnly}" Margin="0,0,0,8" Visibility="Collapsed" Checked="MappingModeChanged" Unchecked="MappingModeChanged"/>
             <WrapPanel><TextBlock x:Name="PortLabel" Text="{ui:Tr PublishedPort}" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -114,7 +120,7 @@
         <Border DockPanel.Dock="Bottom" Background="#F6F8FB" Padding="24,9,24,9" BorderBrush="#D8E1ED" BorderThickness="0,1,0,0">
           <StackPanel Orientation="Horizontal">
             <Button x:Name="Apply" Content="{ui:Tr Save}" Click="ApplyClick" Style="{StaticResource Primary}"/>
-            <Button Content="{ui:Tr Cancel}" Click="CancelClick"/>
+            <Button Content="{ui:Tr Cancel}" Click="DevicesClick"/>
           </StackPanel>
         </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -207,14 +213,32 @@
         </StackPanel>
         </ScrollViewer>
       </DockPanel>
-      <TextBlock x:Name="Notice" Grid.Row="1" Margin="22,0,22,6" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+      <ui:AboutView x:Name="AboutPage" Visibility="Collapsed"/>
+      <StackPanel Grid.Row="1">
+      <TextBlock x:Name="Notice" Margin="22,0,22,6" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
         <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
           <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
         </Style.Triggers></Style></TextBlock.Style>
       </TextBlock>
+      <Border x:Name="AssistPanel" Visibility="Collapsed" Margin="22,2,22,12" Padding="12,9"
+              Background="White" BorderBrush="#C5D7EF" BorderThickness="1" CornerRadius="6">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+            <Button x:Name="RequestAssist" Style="{StaticResource Primary}" Click="RequestAssistClick"/>
+            <Button x:Name="CancelAssist" Margin="0" Content="{ui:Tr Cancel}" Click="CancelAssistClick"/>
+          </StackPanel>
+          <StackPanel>
+            <TextBlock x:Name="AssistPrompt" TextWrapping="Wrap" FontWeight="SemiBold"/>
+            <TextBlock x:Name="AssistDetail" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12" Foreground="#526782"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+      </StackPanel>
       <Border Grid.Row="2" Background="#EFF4F9" BorderBrush="#D7E0EB" BorderThickness="0,1,0,0" Padding="15,7">
         <DockPanel>
           <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" Foreground="#536679" Text="{ui:Tr Minimize}"/>
+          <TextBlock DockPanel.Dock="Right" x:Name="Assisting" MaxWidth="300" Foreground="#1766CB"
+                     TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
           <TextBlock x:Name="Network" TextTrimming="CharacterEllipsis" Foreground="#355774" Text="{ui:Tr Reading}"/>
         </DockPanel>
       </Border>

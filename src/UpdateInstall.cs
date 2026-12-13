@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 
 namespace DeskLink;
 
@@ -32,14 +33,15 @@ internal static class UpdateInstall
         bool handedOff = false;
         try
         {
-            await feed.Download(release, package.Archive, progress, token).ConfigureAwait(false);
+            await feed.Download(release, package.Archive, progress, token, runtime.DataDirectory).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             File.Copy(package.Installed, package.Helper);
-            helper = Start(package.Helper, true, "--apply-update", Environment.ProcessId.ToString(),
+            helper = Start(package.Helper, true, "--apply-update", Environment.ProcessId.ToString(CultureInfo.InvariantCulture),
                 release.Version.ToString(), release.Blob);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(90));
-            if (await helper.StandardOutput.ReadLineAsync().WaitAsync(timeout.Token).ConfigureAwait(false) != "ready")
+            // Redirected process pipes can block a read. Bound the wait in the caller.
+            Task<string?> Reply(int seconds) => helper.StandardOutput.ReadLineAsync(CancellationToken.None)
+                .AsTask().WaitAsync(TimeSpan.FromSeconds(seconds), token);
+            if (await Reply(90).ConfigureAwait(false) != "ready")
                 throw new InvalidDataException();
             token.ThrowIfCancellationRequested();
             if (runtime.Autostart)
@@ -48,7 +50,7 @@ internal static class UpdateInstall
                 await runtime.PrepareAutostartUpdate().ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 await helper.StandardInput.WriteLineAsync("prepare-boot").ConfigureAwait(false);
-                if (await helper.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(60), token).ConfigureAwait(false) != "staged")
+                if (await Reply(60).ConfigureAwait(false) != "staged")
                     throw new IOException();
             }
             token.ThrowIfCancellationRequested();
@@ -64,8 +66,10 @@ internal static class UpdateInstall
                 helper.StandardInput.Dispose();
                 if (!handedOff && !helper.HasExited)
                 {
-                    try { await helper.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false); }
-                    catch (TimeoutException) { StopUnresponsiveChild(helper); }
+                    // Even on cancellation, wait for the child to release the staging files.
+                    using var teardown = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    try { await helper.WaitForExitAsync(teardown.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { StopUnresponsiveChild(helper); }
                 }
                 helper.Dispose();
             }

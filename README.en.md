@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.7.3 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-v1.7.3-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.7.4 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-v1.7.4-win-x64.zip?raw=true)**
 
 Extract the ZIP and run `FRPDeskLink.exe`. The package includes `frpc.exe` and the .NET desktop runtime.
 
@@ -21,7 +21,9 @@ Share the server token only with trusted devices. Desktop sharing is off by defa
 
 ## Everyday use
 
+- **About** Select **About** in the sidebar to see the installed version and developer, copy the contact email or open the GitHub, Gitee and license pages.
 - **Updates** From 1.7.0, select **New version** to compare mirrors, download, verify the release signature and restart. If Start at boot is enabled on 1.6.x, follow the [manual migration steps](docs/UserGuide.en.md) first to avoid an approval prompt after disconnection.
+- **Download recovery** Starting in 1.7.4, the updater reads the current Windows proxy settings and tries GitHub Raw, the GitHub API and eligible Gitee mirrors. If this PC cannot download, select **Update via group**. The app picks an online helper automatically. The helper shows a status message and streams the ZIP without caching it. Both PCs need version 1.7.4 or later.
 - **Configuration protection** Windows DPAPI encrypts server settings and backups. The client sends runtime configuration to frpc through a local pipe and leaves no plaintext runtime JSON files.
 
 - **Language** follows the Windows display language on first launch. Chinese locales use Simplified Chinese. The fallback is English. A selection in **Settings → 语言 / Language** takes effect immediately.
@@ -55,6 +57,8 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 Append `ui` to exercise the window and tray, `cleanup` to test canceling and confirming a reset, or `boot` to validate the task definition, background attachment and connection continuity. Checks use synthetic credentials and isolated registry keys. They do not register a real task.
 
 Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. With a matching signed release in `dist`, append `update` to test signatures, license folder migration, boot selection and rollback. Use `rejoin` for client resets. The `update-live` check needs a signed version from 1.7.2 onward on the public mirrors.
+
+`update-network` simulates switching sources, sign-in restrictions, partial downloads and corrupt files. `update-group` uses local frps, three isolated clients and a signed ZIP in `dist` to test automatic selection, failover, cancellation and revocation.
 
 ## Publishing an update
 

@@ -5,7 +5,7 @@ namespace DeskLink;
 
 // The tray icon, hover text and flyout all describe the same snapshot.
 internal sealed record TrayStatus(string Name, string Role, string Label, string Detail,
-    string Count, SolidColorBrush Accent)
+    string Count, SolidColorBrush Accent, string Assistance)
 {
     private static readonly SolidColorBrush Ready = ColorBrush(101, 220, 155);
     private static readonly SolidColorBrush Progress = ColorBrush(122, 193, 255);
@@ -42,8 +42,10 @@ internal sealed record TrayStatus(string Name, string Role, string Label, string
             (peers > 0 || synced && !view.Devices.Any(d => !d.Self && d.Status == "状态未知"));
         string count = known ? Ui.L("Count", peers) : Ui.L("Unknown");
         string role = Ui.L(view.Server == null ? "ThisPc" : view.Owner ? "Controller" : "TrayClient");
+        string assistance = view.Assisting.Length == 0 ? "" :
+            Ui.L("Assisting", string.Join(Ui.English ? ", " : "、", view.Assisting));
         TrayStatus Status(SolidColorBrush color, string label, string detail = "") =>
-            new(view.Settings.Name, role, label, detail, count, color);
+            new(view.Settings.Name, role, label, detail, count, color, assistance);
 
         if (view.Removed)
             return Status(Attention, Ui.Message("已移除"), view.Directory == Agent.Replaced ? Ui.Message(Agent.Replaced) : Ui.L("AwaitAllow"));

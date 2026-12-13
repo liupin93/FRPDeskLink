@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 
 namespace DeskLink;
 
-internal enum Mirror { GitHub, Gitee }
+internal enum Mirror { GitHub, Gitee, GitHubApi, Peer }
 internal record UpdateRelease(Version Version, string Blob, long? Size, Mirror[] Mirrors)
 {
     // Older updaters require Chinese paths and must stop at the 1.7.2 bridge.
@@ -20,19 +20,24 @@ internal record UpdateRelease(Version Version, string Blob, long? Size, Mirror[]
 }
 
 internal enum UpdateStep { Measuring, Downloading, Verifying, PreparingBoot, Installing }
-internal record UpdateProgress(UpdateStep Step, Mirror? Source = null, int Percent = -1);
+internal record UpdateProgress(UpdateStep Step, Mirror? Source = null, int Percent = -1, string? Helper = null);
 
-internal sealed class UpdateFeed(HttpClient http)
+internal sealed partial class UpdateFeed(HttpClient? http = null, IAgent? group = null)
 {
     private const int Sample = 256 * 1024;
     internal const long MaxArchive = 256L * 1024 * 1024;
-    private const string GitHub = "liupin93/FRPDeskLink";
-    private const string Gitee = "liup666/FRPDeskLink";
-    private static readonly HttpClient Public = new(new HttpClientHandler
+    internal const string GitHub = "liupin93/FRPDeskLink";
+    internal const string Gitee = "liup666/FRPDeskLink";
+    // A fresh WinHTTP session sees the current user's Windows proxy, including PAC
+    // and bypass rules, even when the tray started before the proxy was enabled.
+    private static HttpClient WindowsClient() => new(new WinHttpHandler
     {
-        AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false
+        WindowsProxyUsePolicy = WindowsProxyUsePolicy.UseWinInetProxy,
+        CookieUsePolicy = CookieUsePolicy.IgnoreCookies,
+        AutomaticRedirection = false, AutomaticDecompression = DecompressionMethods.None,
+        ReceiveHeadersTimeout = TimeSpan.FromSeconds(25), ReceiveDataTimeout = TimeSpan.FromSeconds(25)
     }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 1024 * 1024 };
-    internal static UpdateFeed Default { get; } = new(Public);
+    internal static UpdateFeed Default { get; } = new();
     internal static Version Current { get; } = new(typeof(UpdateFeed).Assembly.GetName().Version!.ToString(3));
 
     private sealed record Item([property: JsonPropertyName("name")] string? Name,
@@ -46,7 +51,7 @@ internal sealed class UpdateFeed(HttpClient http)
         return request;
     }
 
-    private async Task<UpdateRelease[]?> List(Mirror mirror, CancellationToken token)
+    private static async Task<UpdateRelease[]?> List(HttpClient client, Mirror mirror, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -55,7 +60,7 @@ internal sealed class UpdateFeed(HttpClient http)
             using var request = Request(mirror == Mirror.GitHub
                 ? $"https://api.github.com/repos/{GitHub}/contents/dist?ref=main"
                 : $"https://gitee.com/api/v5/repos/{Gitee}/contents/dist?ref=main");
-            using var response = await http.SendAsync(request, timeout.Token).ConfigureAwait(false);
+            using var response = await client.SendAsync(request, timeout.Token).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK) return null;
             var items = JsonSerializer.Deserialize<Item[]>(await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false));
             if (items is null) return null;
@@ -83,7 +88,24 @@ internal sealed class UpdateFeed(HttpClient http)
 
     internal async Task<UpdateRelease?> Latest(Version installed, CancellationToken token)
     {
-        var lists = await Task.WhenAll(List(Mirror.GitHub, token), List(Mirror.Gitee, token)).ConfigureAwait(false);
+        if (group != null)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            bool reached = false;
+            await foreach (var candidate in HelpersBySpeed(group, timeout.Token).ConfigureAwait(false))
+            {
+                reached = true;
+                var info = candidate.Info;
+                // Permission to look up a version never authorizes a download via that PC.
+                if (info.Version > installed)
+                    return new(info.Version, info.Blob, info.Size, [Mirror.GitHub, Mirror.Gitee]);
+            }
+            return reached ? null : throw new HttpRequestException();
+        }
+        using var session = http == null ? WindowsClient() : null;
+        var client = http ?? session!;
+        var lists = await Task.WhenAll(List(client, Mirror.GitHub, token), List(client, Mirror.Gitee, token)).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (lists.All(list => list is null)) throw new HttpRequestException();
         // Stable ordering keeps the upstream GitHub blob authoritative in a tie.
@@ -96,104 +118,96 @@ internal sealed class UpdateFeed(HttpClient http)
         return head with { Mirrors = matching.SelectMany(x => x.Mirrors).Distinct().ToArray() };
     }
 
-    // Construct only known HTTPS paths. Never follow a repository-supplied download URL.
-    private static string Address(UpdateRelease release, Mirror mirror) => mirror == Mirror.GitHub
-        ? $"https://raw.githubusercontent.com/{GitHub}/main/dist/{release.FileName}"
-        : $"https://gitee.com/{Gitee}/raw/main/dist/{release.FileName}";
+    // The remote side can select a release identity, never an address or a path.
+    private static HttpRequestMessage PackageRequest(UpdateRelease release, Mirror source)
+    {
+        var request = Request(source switch
+        {
+            Mirror.GitHub => $"https://raw.githubusercontent.com/{GitHub}/main/dist/{release.FileName}",
+            Mirror.GitHubApi => $"https://api.github.com/repos/{GitHub}/contents/dist/{release.FileName}?ref=main",
+            Mirror.Gitee => $"https://gitee.com/{Gitee}/raw/main/dist/{release.FileName}",
+            _ => throw new InvalidOperationException()
+        });
+        if (source == Mirror.GitHubApi) request.Headers.Accept.ParseAdd("application/vnd.github.raw+json");
+        return request;
+    }
 
-    private async Task<(Mirror Source, TimeSpan? Time)> Probe(UpdateRelease release, Mirror mirror, CancellationToken token)
+    private static void CheckResponse(HttpResponseMessage response)
+    {
+        if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
+            throw new HttpRequestException(null, null, response.StatusCode);
+        if (response.Content.Headers.ContentType?.MediaType is "text/html" or "application/json")
+            throw new HttpRequestException(null, null, HttpStatusCode.Forbidden);
+    }
+
+    private sealed record ProbeResult(Mirror Source, TimeSpan? Time, Exception? Rejection = null);
+
+    private static async Task<ProbeResult> Probe(HttpClient client, UpdateRelease release, Mirror source, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
         try
         {
-            using var request = Request(Address(release, mirror));
+            using var request = PackageRequest(release, source);
             request.Headers.Range = new RangeHeaderValue(0, Sample - 1);
             var elapsed = Stopwatch.StartNew();
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            CheckResponse(response);
             var headers = response.Content.Headers;
             bool partial = response.StatusCode == HttpStatusCode.PartialContent;
-            if (partial ? headers.ContentRange?.From != 0 : response.StatusCode != HttpStatusCode.OK)
-                return (mirror, null);
+            if (partial && headers.ContentRange?.From != 0) return new(source, null);
             var length = partial ? headers.ContentRange?.Length : headers.ContentLength;
             if (length is <= 0 or > MaxArchive || length != null && release.Size != null && length != release.Size)
-                return (mirror, null);
+                return new(source, null, new InvalidDataException());
             var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
             var sample = new byte[(int)Math.Min(Sample, length ?? release.Size ?? Sample)];
             await stream.ReadExactlyAsync(sample, timeout.Token).ConfigureAwait(false);
-            return (mirror, sample.AsSpan().StartsWith("PK\u0003\u0004"u8) ? elapsed.Elapsed : null);
+            return sample.AsSpan().StartsWith("PK\u0003\u0004"u8)
+                ? new(source, elapsed.Elapsed) : new(source, null, new InvalidDataException());
+        }
+        catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized
+            or HttpStatusCode.ProxyAuthenticationRequired or HttpStatusCode.NotFound or >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest)
+        {
+            return new(source, null, e);
         }
         catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException)
         {
             token.ThrowIfCancellationRequested();
-            return (mirror, null);
+            // Range requests can be blocked independently of ordinary GETs.
+            return new(source, null);
         }
     }
 
-    internal async Task Download(UpdateRelease release, string archive, IProgress<UpdateProgress> progress, CancellationToken token)
+    private static async Task<ProbeResult[]> Order(HttpClient client, UpdateRelease release, CancellationToken token)
     {
-        progress.Report(new(UpdateStep.Measuring));
-        var probes = await Task.WhenAll(release.Mirrors.Select(m => Probe(release, m, token))).ConfigureAwait(false);
-        var usable = probes.Where(x => x.Time.HasValue).OrderBy(x => x.Time).ToArray();
-        Exception? failure = null;
-        foreach (var probe in usable)
-        {
-            token.ThrowIfCancellationRequested();
-            try
-            {
-                await Transfer(release, probe.Source, archive, progress, token).ConfigureAwait(false);
-                return;
-            }
-            catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or OperationCanceledException)
-            {
-                token.ThrowIfCancellationRequested();
-                failure = e;
-            }
-        }
-        throw new HttpRequestException("Download failed.", failure);
+        // The raw host may work even when only the Gitee directory was reachable.
+        var sources = release.Mirrors.Append(Mirror.GitHub).Append(Mirror.GitHubApi).Distinct();
+        var probes = await Task.WhenAll(sources.Select(s => Probe(client, release, s, token))).ConfigureAwait(false);
+        return probes.OrderBy(p => p.Time ?? TimeSpan.MaxValue).ToArray();
     }
 
-    private async Task Transfer(UpdateRelease release, Mirror mirror, string archive, IProgress<UpdateProgress> progress, CancellationToken token)
+    private static async Task<UpdateStream> OpenHttp(HttpClient client, UpdateRelease release, Mirror source, long offset, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(20));
-        progress.Report(new(UpdateStep.Downloading, mirror, 0));
-        using var request = Request(Address(release, mirror));
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-        if (response.StatusCode != HttpStatusCode.OK) throw new HttpRequestException();
-        var length = response.Content.Headers.ContentLength ?? release.Size;
-        if (length is <= 0 or > MaxArchive || release.Size != null && release.Size != length) throw new InvalidDataException();
-        var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        var buffer = new byte[81920];
-        long total = 0;
-        int previous = 0;
-        var started = Stopwatch.StartNew();
-        using var output = new FileStream(archive, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
+        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        using var request = PackageRequest(release, source);
+        if (offset > 0) request.Headers.Range = new RangeHeaderValue(offset, null);
+        var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
         try
         {
-            while (true)
-            {
-                timeout.CancelAfter(TimeSpan.FromSeconds(20));
-                var count = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
-                if (count == 0) break;
-                total += count;
-                if (total > (length ?? MaxArchive) || started.Elapsed > TimeSpan.FromMinutes(20)) throw new InvalidDataException();
-                await output.WriteAsync(buffer.AsMemory(0, count), timeout.Token).ConfigureAwait(false);
-                int percent = length.HasValue ? (int)(total * 100 / length.Value) : -1;
-                if (percent != previous) progress.Report(new(UpdateStep.Downloading, mirror, previous = percent));
-            }
-            if (length.HasValue && length != total) throw new InvalidDataException();
-            output.Dispose();
-            progress.Report(new(UpdateStep.Verifying, mirror));
-            using var file = File.OpenRead(archive);
-            VerifyBlob(file, release.Blob, token);
+            CheckResponse(response);
+            var headers = response.Content.Headers;
+            bool partial = response.StatusCode == HttpStatusCode.PartialContent;
+            var range = headers.ContentRange;
+            long? length = partial ? range?.Length : headers.ContentLength ?? release.Size;
+            if (partial && (offset == 0 || range?.Unit != "bytes" || range.From != offset ||
+                length == null || range.To != length - 1 || headers.ContentLength is long n && n != length - offset))
+                throw new InvalidDataException();
+            if (length is <= 0 or > MaxArchive || release.Size != null && release.Size != length) throw new InvalidDataException();
+            var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            return new(new(release.Version, release.Blob, length, partial ? offset : 0), stream, response.Dispose);
         }
-        catch
-        {
-            output.Dispose();
-            File.Delete(archive);
-            throw;
-        }
+        catch { response.Dispose(); throw; }
     }
 
     // Git's contents APIs identify a file by SHA-1("blob <byte count>\0" + content).

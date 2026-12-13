@@ -11,7 +11,7 @@ using System.Windows.Media.Imaging;
 using DeskLink;
 using Forms = System.Windows.Forms;
 
-internal static class WindowCheck
+internal static partial class WindowCheck
 {
     private static void CheckNavigation(MainWindow window)
     {
@@ -34,9 +34,10 @@ internal static class WindowCheck
             return (center.X, left.X);
         }
         window.UpdateLayout();
-        var devices = Positions(window.DevicesNav, "设备");
-        var settings = Positions(window.SettingsNav, "设置");
-        if (devices != settings) throw new Exception($"navigation columns differ: {devices} / {settings}");
+        var devices = Positions(window.DevicesNav, Ui.L("Devices"));
+        var settings = Positions(window.SettingsNav, Ui.L("Settings"));
+        var about = Positions(window.AboutNav, Ui.L("About"));
+        if (devices != settings || settings != about) throw new Exception($"navigation columns differ: {devices} / {settings} / {about}");
         Console.WriteLine($"PASS aligned navigation at {window.ActualWidth}x{window.ActualHeight} icon/label X={devices}");
     }
 
@@ -60,12 +61,19 @@ internal static class WindowCheck
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             string frpc = Path.Combine(workspace, "frp", "frpc.exe");
             var scheduler = new TestBootTask();
-            var runtime = new DesktopRuntime(Path.Combine(root, "UI"), frpc, testStartupKey, scheduler);
+            using var catalog = Checks.MockUpdates();
+            using var offline = Checks.MockUpdates(offline: true);
+            var feed = new UpdateFeed(catalog);
+            int assists = 0;
+            var runtime = new DesktopRuntime(Path.Combine(root, "UI"), frpc, testStartupKey, scheduler, fetcher: (query, ct) =>
+            {
+                Interlocked.Increment(ref assists);
+                return feed.FetchForPeer(query, ct);
+            });
             var peerRuntime = new DesktopRuntime(Path.Combine(root, "peer"), frpc, testStartupKey);
             var remote = peerRuntime.Agent;
             Agent? secondPeer = null;
-            using var catalog = Checks.MockUpdates();
-            var window = new MainWindow(runtime, new UpdateFeed(catalog)) { ShowActivated = false };
+            var window = new MainWindow(runtime, feed) { ShowActivated = false };
             async Task Until(Func<bool> ok, string step)
             {
                 for (int i = 0; i < 150; i++) { if (ok()) { Console.WriteLine("PASS " + step); return; } await Task.Delay(200); }
@@ -105,6 +113,7 @@ internal static class WindowCheck
             {
                 try
                 {
+                    if (!clearData) await CheckAbout(root);
                     window.Start();
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                     await Until(() => window.UpdateButton.IsVisible && window.UpdateButton.IsEnabled &&
@@ -134,11 +143,21 @@ internal static class WindowCheck
                     ((TextBox)window.FindName("Host")).Text = "127.0.0.1"; ((TextBox)window.FindName("ServerPort")).Text = port.ToString();
                     ((PasswordBox)window.FindName("Token")).Password = "synthetic-ui-credential";
                     ((TextBox)window.FindName("MachineName")).Text = "WORK-A"; ((TextBox)window.FindName("StartPort")).Text = "17510";
+                    Click("AboutNav");
+                    await Until(() => window.AboutPage.IsVisible && window.AboutPage.Title.Text == "About" &&
+                        window.AboutNav.Background == Brushes.LightBlue && !window.SettingsPage.IsVisible &&
+                        !window.DevicesPage.IsVisible && window.UpdateTitle.Text == "New version 1.10.0",
+                        "English About keeps the existing update offer");
+                    CheckNavigation(window);
+                    Click("SettingsNav");
+                    await Until(() => window.SettingsPage.IsVisible && !window.AboutPage.IsVisible, "return from About");
+                    if (window.StartPort.Text != "17510" || window.ServerPort.Text != port.ToString() || runtime.Agent.View().Server != null)
+                        throw new Exception("About changed settings");
                     await Pick(LanguageChoice.System);
                     await Pick(LanguageChoice.Chinese);
                     if (window.Host.Text != "127.0.0.1" || window.Token.Password != "synthetic-ui-credential" || window.MachineName.Text != "WORK-A")
                         throw new Exception("unsaved configuration lost on language change");
-                    Console.WriteLine("PASS switching languages before setup preserves unsaved input");
+                    Console.WriteLine("PASS About and language changes preserve unsaved settings including the token");
                     if (!window.MakeOwner.IsVisible || window.MakeOwner.IsChecked == true) throw new Exception("initial role must be client");
                     CheckNavigation(window);
                     if (window.Auto.IsChecked != false || !window.AutoHelp.Text.Contains("无需登录")) throw new Exception("boot option default");
@@ -188,7 +207,7 @@ internal static class WindowCheck
                     window.Devices.SelectedIndex = 0; window.EditPort.Text = "17511";
                     if (window.SavePort.IsEnabled || !window.PortHint.Text.Contains("OFFICE-B")) throw new Exception("conflict UI");
                     window.EditPort.Text = "17515"; Click("SavePort"); await Until(() => runtime.Agent.View().Devices[0].Port == 17515, "change advertised port in WPF");
-                    var peerWindow = new MainWindow(peerRuntime) { ShowActivated = false, Width = window.MinWidth, Height = window.MinHeight };
+                    var peerWindow = new MainWindow(peerRuntime, new UpdateFeed(offline)) { ShowActivated = false, Width = window.MinWidth, Height = window.MinHeight };
                     peerWindow.Show(); peerWindow.Start();
                     await Until(() => window.IsEnabled && peerWindow.Devices.Items.Count == 2, "peer window has the live roster");
                     await Until(() => peerWindow.Devices.Items.OfType<DeviceRow>().Any(x => x.IsOwner && x.Role == "主控" && x.Id == runtime.Agent.Id) &&
@@ -199,6 +218,59 @@ internal static class WindowCheck
                     await Until(() => peerWindow.Devices.Items.OfType<DeviceRow>().Count(x => x.Live && x.Desktop == "已发布") == 2 &&
                         peerWindow.PortHint.Text.Contains("127.0.0.1:17515"), "ordinary client displays the published owner address");
                     Capture("client-list", peerWindow);
+                    void Press(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
+                    await Until(() => peerWindow.UpdateButton.IsEnabled && remote.View().Devices.Any(d => d.CanAssist), "manual update check is ready");
+                    int peerPid = Checks.FrpcPid((Agent)remote);
+                    Press(peerWindow.AboutNav);
+                    await Until(() => peerWindow.AboutPage.IsVisible && peerWindow.AboutPage.Title.Text == "关于" &&
+                        peerWindow.AboutPage.VersionLabel.Text == peerWindow.UpdateTitle.Text, "About shows the installed version");
+                    Capture("about-minimum", peerWindow);
+                    peerWindow.Width = 1020; peerWindow.Height = 670;
+                    await Task.Delay(300);
+                    var about = peerWindow.AboutPage;
+                    if (about.Scroll.ScrollableHeight > 0 || about.Copyright.Text != "© 2026 liu pin")
+                        throw new Exception("About page clipped or missing credit");
+                    Capture("about", peerWindow);
+                    peerWindow.LanguagePicker.SelectedIndex = (int)LanguageChoice.English;
+                    await Until(() => about.Title.Text == "About" && peerWindow.Network.Text == "FRP connected", "live About localization");
+                    Press(peerWindow.SettingsNav);
+                    await Until(() => peerWindow.SettingsPage.IsVisible, "English settings from About");
+                    Press(peerWindow.AboutNav);
+                    await Until(() => about.IsVisible && peerWindow.Notice.Text == "", "English About from settings");
+                    CheckNavigation(peerWindow);
+                    Capture("about-en", peerWindow);
+                    peerWindow.LanguagePicker.SelectedIndex = (int)LanguageChoice.Chinese;
+                    peerWindow.Width = window.MinWidth; peerWindow.Height = window.MinHeight;
+                    Press(peerWindow.DevicesNav);
+                    await Until(() => peerWindow.DevicesPage.IsVisible && peerWindow.Network.Text == "FRP 已连接" &&
+                        Checks.FrpcPid((Agent)remote) == peerPid, "About keeps frpc connected");
+                    if (assists != 0 || peerWindow.AssistPanel.IsVisible) throw new Exception("automatic check requested help");
+                    Press(peerWindow.UpdateButton);
+                    await Until(() => peerWindow.AssistPanel.IsVisible && assists == 0, "failed check offers automatic assistance without contacting a peer");
+                    Capture("check-help", peerWindow);
+                    Press(peerWindow.AboutNav);
+                    await Until(() => peerWindow.AboutPage.IsVisible && peerWindow.AssistPanel.IsVisible && assists == 0,
+                        "navigation preserves the pending group update question");
+                    Press(peerWindow.DevicesNav);
+                    await Until(() => peerWindow.DevicesPage.IsVisible && peerWindow.AssistPanel.IsVisible, "group prompt survives returning");
+                    Press(peerWindow.CancelAssist);
+                    await Until(() => !peerWindow.AssistPanel.IsVisible && assists == 0, "declining makes no helper request");
+                    Press(peerWindow.UpdateButton);
+                    await Until(() => peerWindow.AssistPanel.IsVisible, "retry still starts locally");
+                    Press(peerWindow.RequestAssist);
+                    await Until(() => peerWindow.UpdateTitle.Text == "新版本 1.10.0" && assists == 1 &&
+                        !peerWindow.AssistPanel.IsVisible, "consent to check fetches only a catalog from the chosen controller");
+                    peerWindow.OfferHelp("GitHub  下载超时 · GitHub API  下载超时 · Gitee  要求登录或拒绝访问");
+                    Capture("update-help", peerWindow);
+                    peerWindow.LanguagePicker.SelectedIndex = (int)LanguageChoice.English;
+                    await Until(() => peerWindow.Network.Text == "FRP connected" &&
+                        peerWindow.UpdateTitle.Text == Ui.L("NewVersion", "1.10.0"), "peer update page uses English");
+                    peerWindow.OfferHelp($"GitHub  {Ui.L("UpdateTimeout")} · GitHub API  {Ui.L("UpdateTimeout")} · Gitee  {Ui.L("UpdateLogin")}");
+                    Capture("update-help-en", peerWindow);
+                    Press(peerWindow.CancelAssist);
+                    await Until(() => !peerWindow.AssistPanel.IsVisible && assists == 1, "download requires separate consent");
+                    peerWindow.LanguagePicker.SelectedIndex = (int)LanguageChoice.Chinese;
+                    await Until(() => peerWindow.Network.Text == "FRP 已连接", "peer update page restores Chinese");
                     peerWindow.Devices.SelectedIndex = 0;
                     window.Devices.SelectedIndex = 1;
                     if (window.PortLabel.Text != "对外访问端口" || window.LocalMappingOnly.IsChecked == true) throw new Exception("wrong registrar edit mode");
@@ -291,6 +363,10 @@ internal static class WindowCheck
                         if (dot.R != accent.R || dot.G != accent.G || dot.B != accent.B) throw new Exception("tray icon status color");
                     }
                     Capture("tray-online", panel);
+                    panel.UpdateStatus(TrayStatus.From(runtime.Agent.View() with { Assisting = ["OFFICE-B"] }));
+                    CheckTrayEdge();
+                    if (!panel.Assisting.IsVisible || !panel.Assisting.Text.Contains("OFFICE-B")) throw new Exception("tray assistance status");
+                    Capture("tray-helping", panel);
                     PreviewControllerLoss("tray-controller-lost");
                     await Pick(LanguageChoice.English);
                     if (panel.Connection.Text != "Connected" || panel.OnlineCount.Text != "2" ||

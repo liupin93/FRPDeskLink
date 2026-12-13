@@ -112,7 +112,9 @@ internal static partial class Checks
             await desktop.SetAutostart(true);
             await desktop.SetAutostart(true);
             Must(boot.Enabled && scheduler.Enabled && scheduler.Changes == 1 && (key.GetValue("FRPDeskLink") as string)!.EndsWith("--tray --attach"), "one task and attach-only login");
-            await using var peer = new Agent(Path.Combine(root, "member"), exe, IPAddress.Parse("127.0.0.2"));
+            using var clientHttp = MockUpdates();
+            await using var peer = new Agent(Path.Combine(root, "member"), exe, IPAddress.Parse("127.0.0.2"),
+                fetcher: new UpdateFeed(clientHttp).FetchForPeer);
             Must((await peer.Execute(new("settings", Settings: new("CLIENT", 28422, targetPort, true), Server: server))).Ok, "enroll member after switching data writer");
             bool Online() => peer.View().Devices.Any(x => x.Id == ownerId && x.Live && x.Desktop == "已发布");
             await Wait("roster written after enable", () => Online() && boot.Store.Load().Registry.Find(peer.Id) != null);
@@ -143,6 +145,8 @@ internal static partial class Checks
             Must(!Directory.EnumerateFiles(data, "*.json*", SearchOption.AllDirectories).Any(), "tray attach cleans idle user-profile JSON");
             Must(first.Agent is BackgroundClient && first.Agent.Id == ownerId && first.Agent.View().Owner && first.Agent.View().Server!.Token == "", "tray attaches to existing owner and receives no server secret");
             await CheckData(connection, "established session survives tray login");
+            await TestUpdateBridge(first.Agent, peer, root, ct.Token);
+            await CheckData(connection, "two-way update relay preserves an established desktop session");
             var second = new DesktopRuntime(data, exe, startup, scheduler, attach: true);
             Must(second.Agent is BackgroundClient && (await second.Agent.TestDesktop(peer.Id)).Ok, "second login uses the same background agent, desktop test via IPC");
             await CheckData(connection, "session survives reconnect to worker");

@@ -10,6 +10,7 @@ internal interface IAgent : IAsyncDisposable
     Snapshot View();
     Task<Response> Execute(Command command);
     Task<Response> TestDesktop(string id);
+    Task<UpdateStream> FetchUpdate(string id, UpdateQuery request, CancellationToken token);
 }
 
 internal sealed partial class Agent : IAgent
@@ -27,7 +28,7 @@ internal sealed partial class Agent : IAgent
     private readonly SemaphoreSlim admin = new(1);
     private readonly SemaphoreSlim updating = new(1);
     private readonly Dictionary<string, DesktopMapping> mappings = new();
-    private readonly Dictionary<string, (DateTime Seen, bool Published, long PortRevision)> presence = new();
+    private readonly Dictionary<string, (DateTime Seen, bool Published, long PortRevision, bool CanAssist)> presence = new();
     private readonly HashSet<string> offline = [];
     private readonly Dictionary<string, string> portErrors = new();
     private readonly Dictionary<string, HashSet<CancellationTokenSource>> sessions = new();
@@ -37,8 +38,10 @@ internal sealed partial class Agent : IAgent
     private int disposed;
     public string Id => transport.Id;
     private LocalState Current { get { lock (gate) return state; } }
-    internal Agent(string root, string exe, IPAddress? mappingAddress = null, bool background = false, BootProfile? shared = null)
+    internal Agent(string root, string exe, IPAddress? mappingAddress = null, bool background = false, BootProfile? shared = null,
+        UpdateFetcher? fetcher = null)
     {
+        fetchUpdate = fetcher ?? UpdateFeed.Default.FetchForPeer;
         this.mappingAddress = mappingAddress ?? IPAddress.Loopback;
         Directory.CreateDirectory(root);
         lease = new FileStream(Path.Combine(root, "device.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -112,7 +115,7 @@ internal sealed partial class Agent : IAgent
                             if (reply.Ok) lock (gate)
                             {
                                 if (state.Registry.Find(peer.Id) == null) return;
-                                presence[peer.Id] = (DateTime.UtcNow, reply.Published, reply.AppliedPortRevision);
+                                presence[peer.Id] = (DateTime.UtcNow, reply.Published, reply.AppliedPortRevision, reply.CanAssist);
                                 offline.Remove(peer.Id);
                                 pendingRejoins.Remove(peer.Id);
                             }
@@ -233,6 +236,11 @@ internal sealed partial class Agent : IAgent
                 if (call.Operation != "desktop") return;
                 await AcceptDesktop(id, ssl, timeout.Token); return;
             }
+            if (call.Operation == UpdateWire.Operation)
+            {
+                await AssistUpdate(id, server, ssl);
+                return;
+            }
             Response result;
             try
             {
@@ -246,7 +254,7 @@ internal sealed partial class Agent : IAgent
                         "registry" when call.Body != null => Register(id, call.Body),
                         "referral" when state.Registry.Find(Id) != null && state.Registry.Find(state.Registry.Owner) is { } owner =>
                             new(RegistrarName: owner.Name, Registrar: owner.Id),
-                        "presence" when allowed => new(Published: state.Settings.Publish && frp.Published,
+                        "presence" when allowed => new(CanAssist: true, Published: state.Settings.Publish && frp.Published,
                             AppliedPortRevision: frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0),
                         "goodbye" when allowed => new(),
                         _ => new(false, "设备未获准连接。")
@@ -462,10 +470,14 @@ internal sealed partial class Agent : IAgent
                 string status = suspended ? "已移除" : live ? "在线" : offline.Contains(d.Id) ? "离线" : "状态未知";
                 if (!suspended && d.Port == 0) status = state.Server == null ? "待设置" : self ? "等待登记" : "暂不可达";
                 return new DeviceRow(d.Id, d.Name, self, d.Id == roster.Owner, d.Port, local, status, live ? (pub ? "已发布" : "未发布") : "发布状态未知",
-                    portErrors.GetValueOrDefault(d.Id) ?? mappings.GetValueOrDefault(d.Id)?.Failure ?? "", live, portUpdate, PendingRejoin(d.Id));
+                    portErrors.GetValueOrDefault(d.Id) ?? mappings.GetValueOrDefault(d.Id)?.Failure ?? "", live, portUpdate, PendingRejoin(d.Id))
+                    { CanAssist = !self && live && seen.CanAssist };
             }).ToArray();
             var removed = roster.Owner == Id ? (roster.Removed ?? []).Select(id => new RemovedDevice(id, state.RemovedNames?.GetValueOrDefault(id))).OrderBy(x => x.DisplayName).ThenBy(x => x.Id).ToArray() : [];
-            return new(Id, state.Settings, state.Server is { } s ? s with { Token = "" } : null, frp.Status, directory, roster.Owner == Id, roster.Blocked(Id), rows, removed, roster.Owner);
+            return new(Id, state.Settings, state.Server is { } s ? s with { Token = "" } : null, frp.Status, directory, roster.Owner == Id, roster.Blocked(Id), rows, removed, roster.Owner)
+            {
+                Assisting = helping.Count == 0 ? [] : rows.Where(d => helping.GetValueOrDefault(d.Id)).Select(d => d.Name).ToArray()
+            };
         }
     }
     public async Task<Response> Execute(Command cmd)

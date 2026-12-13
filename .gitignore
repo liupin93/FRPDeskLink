@@ -18,6 +18,7 @@ FRPDeskLink-Signing/
 !/dist/FRPDeskLink-1.7.2-win-x64.zip
 !/dist/FRPDeskLink-v1.7.2-win-x64.zip
 !/dist/FRPDeskLink-v1.7.3-win-x64.zip
+!/dist/FRPDeskLink-v1.7.4-win-x64.zip
 **/.FRPDeskLink-update-*/
 
 # Local FRP binaries, design material and environment-specific reports.
@@ -37,4 +38,5 @@ FRPDeskLink-Signing/
 **/managed.json*
 **/candidate.json
 **/channel.key
+**/update.partial
 **/FRPDeskLink.Boot/

@@ -4,7 +4,7 @@
 
 FRPDeskLink 是一款适用于 Windows 10 及以上 x64 系统的远程桌面托盘工具。它通过已有的 FRP 服务器连接组内电脑。你可以在设备列表里选一台电脑，直接打开 Windows 远程桌面。
 
-**[下载 FRPDeskLink 1.7.3 · Windows x64（ZIP，约 70 MB）](dist/FRPDeskLink-v1.7.3-win-x64.zip?raw=true)**
+**[下载 FRPDeskLink 1.7.4 · Windows x64（ZIP，约 70 MB）](dist/FRPDeskLink-v1.7.4-win-x64.zip?raw=true)**
 
 解压后运行 `FRPDeskLink.exe`。包内已包含 `frpc.exe` 和 .NET 桌面运行时。
 
@@ -21,7 +21,9 @@ FRPDeskLink 是一款适用于 Windows 10 及以上 x64 系统的远程桌面托
 
 ## 日常使用
 
+- **关于**　点击左侧「关于」查看当前版本、开发者和邮箱，复制联系地址或打开 GitHub、Gitee 项目首页及开源许可。
 - **更新**　从 1.7.0 开始，点击左下角「新版本」后，程序会测速、下载、验证发布签名并重启。已启用开机自启动的 1.6.x 用户请先按[手动升级步骤](docs/UserGuide.zh-CN.md)迁移，避免在远程连接断开后遇到管理员提示。
+- **下载失败时**　1.7.4 起，更新器会重新读取 Windows 系统代理，尝试 GitHub 直链、GitHub API 和可用的 Gitee 镜像。本机下载失败后，可确认「通过组内更新」。程序会自动挑选在线设备代下，协助方只显示提示，不缓存安装包。双方都需要 1.7.4 或更高版本。
 - **配置保护**　服务器设置和备份使用 Windows DPAPI 加密。frpc 通过本机管道读取配置，程序不再生成明文配置 JSON。
 
 - **语言**　首次启动跟随 Windows 显示语言。中文系统显示简体中文，其他系统显示英文。在「设置 → 语言 / Language」里手动切换后立即保存。
@@ -55,6 +57,8 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 在命令末尾追加 `ui` 可验证窗口和托盘，`cleanup` 验证取消与确认清理，`boot` 验证计划任务定义、后台接入和连接保持。测试使用模拟凭据及独立注册表项，不会注册真实任务。
 
 追加 `language` 可单独检查中英文资源、配置导入和错误提示，无需启动 FRP。仓库内有对应的正式签名 ZIP 时，追加 `update` 可验证签名、许可目录迁移、后台副本选择和回滚。`rejoin` 验证清空后的重新登记。`update-live` 会从公开目录下载最新包并验证，要求远端已有 1.7.2 或更高的签名版本。
+
+`update-network` 模拟下载源切换、登录限制、断点续传和损坏文件。`update-group` 使用本地 frps、三个隔离客户端和 `dist` 中的签名包，检查自动选择、切换设备、取消及撤销授权。
 
 ## 发布更新
 

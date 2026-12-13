@@ -14,6 +14,10 @@ Open **Settings → 语言 / Language** and choose **English**, **简体中文**
 
 Each Windows user has their own preference in `%LOCALAPPDATA%\FRPDeskLink\ui-language.txt`. Choosing **Use system language** removes that override. On subsequent launches, the app reads the Windows display language again. Other computers keep their own preferences. Windows controls the language of system dialogs, including credential prompts, file pickers and administrator approval.
 
+## About the app
+
+Select **About** in the sidebar to see the installed version, developer and email address. Select the copy icon beside the email address to copy it. The GitHub, Gitee and Apache License 2.0 links open in your default browser. Visiting **About** and returning to **Settings** preserves unsaved fields. Use the version button at the bottom left to check for updates.
+
 ## Connect two PCs
 
 You need a working FRP server (frps) and two trusted PCs. In this example, A manages the group and you want to access B's desktop from A.
@@ -50,6 +54,16 @@ After a successful update or on first launch after a manual upgrade, the app mov
 5. Verify the version at the bottom left. Your server settings, language, identity, ports and removal history stay in the user profile. If manual recovery is required, retain the `.FRPDeskLink-update-*` backup folder in the application directory and extract the full release. Keep your local data.
 
 The client checks the Git blob ID, the release signature in the ZIP comment, the file inventory, the app version and the pinned frpc SHA-256. For differing blob IDs on the same version, GitHub takes precedence. Missing signatures and modified packages are rejected. This signature is for the in-app updater. Windows can still display an unknown publisher during initial approval. The app does not sign in to either download host.
+
+### Download recovery, Windows proxy and group assistance
+
+**Both the requesting PC and the helper must already run 1.7.4 or later.** If an older client cannot download 1.7.4, transfer the complete ZIP from another PC and follow the manual upgrade steps below.
+
+1. **Retry on this PC first.** Starting in 1.7.4, each version check and download reads the current Windows user's system proxy settings. Retry after changing the proxy. The updater compares GitHub Raw, the GitHub API and eligible Gitee mirrors. It skips sources that require sign-in. A slow sample can still qualify for a regular download.
+2. **Confirm on the requesting PC.** Scheduled checks retry locally. If a manual check fails, **Check via group** only retrieves release information. Starting the update still tries this PC's own connection first. **Update via group** appears only after local sources fail and a compatible PC is online. Canceling sends no request to the group. The next retry starts locally.
+3. **The app picks a helper.** It asks up to three online PCs at a time for release details. The controller and ordinary clients can both help. Within each batch, the quickest response with a matching version and Git blob ID wins. Only one PC relays the package at a time. If it fails, the app tries another. Hover over the download button to see the helper's name.
+4. **The helper needs no approval.** It streams the official ZIP on demand, using download and upload bandwidth. The main window and tray panel show a temporary status. The helper does not cache the ZIP, install it or restart. Canceling, disconnecting or receiving a membership revocation stops the relay. Before sign-in, the boot task uses its own network settings. Once the tray connects, the helper uses the signed-in user's Windows proxy.
+5. **Only the requester saves progress and verifies the package.** An interrupted transfer may leave `update.partial` in the local data folder. A retry resumes only the same Git blob and starts over if the source ignores range requests. Completing the transfer or clearing local data removes this file. A failed signature or package check leaves the current version in place. Save your remote work before installation.
 
 ### First migration or manual upgrade
 

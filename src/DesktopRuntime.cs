@@ -16,7 +16,8 @@ internal sealed class DesktopRuntime : IAsyncDisposable
         string? path = Environment.GetEnvironmentVariable("LOCALAPPDATA");
         return path != null && Path.IsPathFullyQualified(path) ? path : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     }
-    internal DesktopRuntime(string root, string frpc, string startupKey, IBootTask? tasks = null, bool attach = false)
+    internal DesktopRuntime(string root, string frpc, string startupKey, IBootTask? tasks = null, bool attach = false,
+        UpdateFetcher? fetcher = null)
     {
         if (!File.Exists(frpc)) throw new FileNotFoundException("请将随包的 frpc.exe 与 FRPDeskLink.exe 放在同一目录。");
         DataDirectory = Path.GetFullPath(root);
@@ -52,7 +53,7 @@ internal sealed class DesktopRuntime : IAsyncDisposable
             }
             if (!boot.Enabled) boot.Restore();
         }
-        Agent = new Agent(DataDirectory, frpc, shared: boot.Enabled ? boot : null);
+        Agent = new Agent(DataDirectory, frpc, shared: boot.Enabled ? boot : null, fetcher: fetcher);
         if (boot.Enabled) boot.SetStopped(false);
     }
 

@@ -43,7 +43,6 @@ internal sealed class AgentChannel(byte[] key)
 internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityIdentifier owner)
 {
     private readonly AgentChannel channel = new(profile.ReadKey());
-    private readonly CancellationTokenSource stop = new();
 
     private readonly PipeSecurity acl = CreateAccess(owner);
     private static PipeSecurity CreateAccess(SecurityIdentifier owner)
@@ -61,7 +60,9 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
     internal async Task Run(Action? started = null)
     {
         if (!profile.Enabled || !profile.Exists) throw new InvalidDataException("未启用开机任务或缺少设备数据。");
-        await using var agent = new Agent(profile.Root, exe, background: true);
+        using var stop = new CancellationTokenSource();
+        await using var agent = new Agent(profile.Root, exe, background: true,
+            fetcher: (query, ct) => UpdateBridge.FromTray(channel, query, ct));
         profile.UpgradeKey();
         profile.SetStopped(false);
         var pending = new List<Task>();
@@ -80,14 +81,14 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
                     await pipe.WaitForConnectionAsync(stop.Token);
                 }
                 catch { pipe.Dispose(); throw; }
-                pending.Add(Serve(pipe, agent));
+                pending.Add(Serve(pipe, agent, stop));
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         finally { stop.Cancel(); await Task.WhenAll(pending); }
     }
 
-    private async Task Serve(NamedPipeServerStream pipe, Agent agent)
+    private async Task Serve(NamedPipeServerStream pipe, Agent agent, CancellationTokenSource stop)
     {
         using (pipe)
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
@@ -100,6 +101,12 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
                 nonce[0] = 0;
                 await pipe.WriteAsync(nonce, timeout.Token);
                 var command = await channel.Receive<Command>(pipe, nonce, timeout.Token);
+                if (command is { Op: UpdateWire.Operation, Update: { } query })
+                {
+                    timeout.CancelAfter(TimeSpan.FromMinutes(20));
+                    await UpdateWire.Send(pipe, query, (q, ct) => agent.FetchUpdate(command.Value, q, ct), timeout.Token);
+                    return;
+                }
                 timeout.CancelAfter(30000);
                 Response result;
                 if (command.Op == "quit")
@@ -116,7 +123,7 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
                 // Wait for the client to consume the reply before closing a Windows pipe.
                 await pipe.ReadAsync(new byte[1], timeout.Token);
             }
-            catch (Exception e) when (e is IOException or OperationCanceledException or CryptographicException or JsonException or InvalidDataException or ArgumentException) { }
+            catch (Exception e) when (UpdateWire.Unavailable(e) || e is ArgumentException) { }
             finally { if (quit) stop.Cancel(); }
         }
     }
@@ -153,7 +160,7 @@ internal sealed class BackgroundClient(BootProfile profile) : IAgent
             var previous = View();
             Volatile.Write(ref latest, previous with
             {
-                Network = "后台连接中断", Directory = "未收到后台响应，请重新打开程序",
+                Network = "后台连接中断", Directory = "未收到后台响应，请重新打开程序", Assisting = [],
                 Devices = previous.Devices.Select(d => d with { Live = false, Status = "状态未知", Desktop = "发布状态未知" }).ToArray()
             });
         }
@@ -161,6 +168,9 @@ internal sealed class BackgroundClient(BootProfile profile) : IAgent
     }
 
     public Task<Response> Execute(Command command) => Call(command);
+    public Task<UpdateStream> FetchUpdate(string id, UpdateQuery request, CancellationToken token) =>
+        UpdateBridge.Open(channel, new(UpdateWire.Operation, id, Update: request), false, token);
+    internal Task ServeUpdates(UpdateFetcher fetcher, CancellationToken token) => UpdateBridge.Listen(channel, fetcher, token);
     public Task<Response> TestDesktop(string id) => Call(new("test", id));
     public async ValueTask DisposeAsync()
     {

@@ -52,7 +52,7 @@ internal sealed class Storage(string root, bool machine = false)
     private DataProtectionScope Scope => machine ? DataProtectionScope.LocalMachine : DataProtectionScope.CurrentUser;
     // Delete only files produced by this app. Keep the main identity until the other data has been cleared.
     private static readonly string[] LegacyRuntimeFiles = ["candidate.json", "managed.json.next", "managed.json.bak", "managed.json"];
-    private static readonly string[] ProfileFiles = [.. LegacyRuntimeFiles, "device.dat.next", "device.dat.bak", "device.dat"];
+    private static readonly string[] ProfileFiles = [.. LegacyRuntimeFiles, UpdateFeed.ResumeFile, "device.dat.next", "device.dat.bak", "device.dat"];
 
     // Only after loading the authoritative encrypted profile and acquiring its lease.
     internal static void RemoveLegacyRuntime(string directory)
@@ -164,7 +164,7 @@ internal sealed class Storage(string root, bool machine = false)
         finally { File.Delete(temp); }
     }
 }
-internal record Command(string Op, string Value = "", int Port = 0, Settings? Settings = null, ServerOptions? Server = null, bool MakeOwner = false, string? ReplacementId = null);
+internal record Command(string Op, string Value = "", int Port = 0, Settings? Settings = null, ServerOptions? Server = null, bool MakeOwner = false, string? ReplacementId = null, UpdateQuery? Update = null);
 internal record Announcement(string Name, int Start, int Port = 0, string Op = "sync", int[]? Reserved = null, long OwnerEpoch = 0)
 {
     // Older peers reconstruct the signed JSON. Keep ordinary requests byte-for-byte compatible.
@@ -172,10 +172,11 @@ internal record Announcement(string Name, int Start, int Port = 0, string Op = "
     public RecoveryRequest? Recovery { get; init; }
 }
 internal record Response(bool Ok = true, string Message = "", Registry? Registry = null, bool Published = false, bool Revoked = false, int Port = 0, Snapshot? Snapshot = null, string? Registrar = null, long AppliedPortRevision = 0, string? RegistrarName = null,
-    bool NeedsTicket = false, RecoveryChallenge? Challenge = null);
+    bool NeedsTicket = false, RecoveryChallenge? Challenge = null, bool CanAssist = false);
 internal enum PortUpdateStatus { None, Pending, Confirmed }
 internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int Port, int LocalPort, string Status, string Desktop, string Detail, bool Live, PortUpdateStatus PortUpdate, string? ReplacementId = null)
 {
+    public bool CanAssist { get; init; }
     public string Role => (Self, IsOwner) switch
     {
         (true, true) => Ui.L("ThisOwner"),
@@ -201,6 +202,7 @@ internal record RemovedDevice(string Id, string? Name)
 }
 internal record Snapshot(string Id, Settings Settings, ServerOptions? Server, string Network, string Directory, bool Owner, bool Removed, DeviceRow[] Devices, RemovedDevice[] RemovedDevices, string OwnerId)
 {
+    public string[] Assisting { get; init; } = [];
     internal bool WaitingForRegistration => Server != null && !Removed && Devices[0].Port == 0;
 }
 internal static class Values

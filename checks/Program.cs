@@ -20,6 +20,7 @@ internal static partial class Checks
         var identity = storage.Load();
         storage.Save(identity);
         string device = Path.Combine(directory, "device.dat");
+        File.WriteAllText(Path.Combine(directory, UpdateFeed.ResumeFile), "partial update");
         string lease = Path.Combine(directory, "device.lock");
         bool startup = true;
         using (var held = new FileStream(lease, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
@@ -37,7 +38,7 @@ internal static partial class Checks
         }
         finally { File.SetAttributes(device, FileAttributes.Normal); }
         Storage.ClearProfile(directory, () => startup = false);
-        Must(!Directory.Exists(directory) && !startup, "empty profile directory removed");
+        Must(!Directory.Exists(directory) && !startup, "partial update and empty profile directory removed");
         var fresh = storage.Load();
         Must(fresh.Server == null && !fresh.Identity.SequenceEqual(identity.Identity) && fresh.Registry.List.Length == 0,
             "fresh start has no previous identity or configuration");
@@ -132,8 +133,8 @@ internal static partial class Checks
         string workspace = Path.GetFullPath(args[0]); string root = Path.GetFullPath(args[1]);
         if (args.Length == 4 && args[2] is "handoff" or "outage")
             return await Handoff(workspace, root, Path.GetFullPath(args[3]), args[2] == "outage");
-        if (args.Length > 2 && args[2] is "update" or "update-live")
-            return await CheckUpdates(workspace, root, args[2] == "update-live");
+        if (args.Length > 2 && args[2] is "update" or "update-live" or "update-network")
+            return await CheckUpdates(workspace, root, args[2]);
         if (args.Length > 2 && args[2] == "worker")
         {
             var background = new BackgroundAgent(new BootProfile(root), Path.Combine(workspace, "frp", "frpc.exe"), BootProfile.User);
@@ -179,6 +180,11 @@ internal static partial class Checks
         static string Info(Agent a) { var v = a.View(); return v.Network + "/" + v.Directory + "/" + string.Join(",", v.Devices.Select(x => x.Name + "=" + x.Port + "/" + x.Connection)); }
         try
         {
+            if (args.Length > 2 && args[2] == "update-group")
+            {
+                await CheckUpdateGroup(workspace, root, Configure, portA, portB);
+                return 0;
+            }
             if (args.Length > 2 && args[2] == "rejoin")
             {
                 await CheckRejoin(root, New, Close, Configure, start, portA, portB);

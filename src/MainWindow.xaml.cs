@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private Snapshot data;
     private DeviceRow? selected;
     private ServerOptions? baseline;
+    private bool editingSettings;
     private bool exiting, switching, busy, disableLegacy;
     internal MainWindow(DesktopRuntime runtime, UpdateFeed? updates = null)
     {
@@ -40,8 +41,8 @@ public partial class MainWindow : Window
             }
         };
         tray.MouseDoubleClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left && !exiting) Restore(); };
-        TrayPanel.OpenManagement.Click += (_, _) => { Restore(); DeviceScreen(); };
-        TrayPanel.OpenSettings.Click += (_, _) => { Restore(); SettingsScreen(); };
+        TrayPanel.OpenManagement.Click += (_, _) => { Restore(); Navigate(DevicesPage); };
+        TrayPanel.OpenSettings.Click += (_, _) => { Restore(); Navigate(SettingsPage); };
         TrayPanel.QuitApp.Click += async (_, _) => await Exit();
         clock.Tick += async (_, _) =>
         {
@@ -49,13 +50,24 @@ public partial class MainWindow : Window
             if (!exiting) Refresh();
         };
         Closing += OnClosing; StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) Hide(); };
-        Application.Current.SessionEnding += (_, _) => { exiting = true; updatesLifetime.Cancel(); clock.Stop(); tray.Visible = false; };
+        Application.Current.SessionEnding += OnSessionEnding;
         Closed += (_, _) =>
         {
+            Application.Current.SessionEnding -= OnSessionEnding;
+            updatesLifetime.Cancel();
+            updatesLifetime.Dispose();
             tray.Dispose();
             foreach (var icon in trayIcons.Values) icon.Dispose();
             TrayPanel.CloseForExit();
         };
+    }
+
+    private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
+    {
+        exiting = true;
+        updatesLifetime.Cancel();
+        clock.Stop();
+        tray.Visible = false;
     }
 
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
@@ -90,14 +102,15 @@ public partial class MainWindow : Window
         if (!trayIcons.TryGetValue(color, out var icon)) trayIcons[color] = icon = IconForTray(color);
         tray.Icon = icon;
         tray.Text = status.HoverText();
+        Assisting.Text = status.Assistance;
         TrayPanel.UpdateStatus(status);
     }
     internal void Start()
     {
         Refresh(true); clock.Start();
-        if (data.Server == null) SettingsScreen(); else DeviceScreen();
+        Navigate(data.Server == null ? SettingsPage : DevicesPage);
         if (runtime.LegacyWorker) ShowNotice(Ui.L("LegacyWorker"), true);
-        if (updateFeed != null) Dispatcher.BeginInvoke(() => _ = MonitorUpdates());
+        StartUpdates();
     }
     internal void Restore() { TrayPanel.Hide(); Show(); WindowState = WindowState.Normal; Activate(); }
     private void OnClosing(object? sender, CancelEventArgs e) { if (exiting) return; e.Cancel = true; Hide(); }
@@ -123,7 +136,7 @@ public partial class MainWindow : Window
                 exiting = false; IsEnabled = true; clock.Start();
                 updatesLifetime.Dispose();
                 updatesLifetime = new();
-                if (updateFeed != null) _ = MonitorUpdates();
+                StartUpdates();
                 return;
             }
         }
@@ -182,19 +195,39 @@ public partial class MainWindow : Window
             view.Removed ? Ui.L("RoleRemoved") :
             Ui.L("RoleMember", view.Devices.FirstOrDefault(x => x.IsOwner)?.Name ?? Ui.L("KnownController"));
     }
-    private void DeviceScreen() { ResetClear(); DevicesPage.Visibility = Visibility.Visible; SettingsPage.Visibility = Visibility.Collapsed; DevicesNav.Background = Brushes.LightBlue; SettingsNav.Background = Brushes.Transparent; ShowNotice(""); Refresh(true); }
-    private void SettingsScreen()
+    private void Navigate(FrameworkElement page)
     {
-        DevicesPage.Visibility = Visibility.Collapsed; SettingsPage.Visibility = Visibility.Visible; SettingsNav.Background = Brushes.LightBlue; DevicesNav.Background = Brushes.Transparent;
+        void SelectPage(FrameworkElement content, Button button)
+        {
+            bool selected = page == content;
+            content.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+            button.Background = selected ? Brushes.LightBlue : Brushes.Transparent;
+        }
+        SelectPage(DevicesPage, DevicesNav);
+        SelectPage(SettingsPage, SettingsNav);
+        SelectPage(AboutPage, AboutNav);
+        ResetClear();
+        if (AssistPanel.Visibility != Visibility.Visible && download == null) ShowNotice("");
+        // A round trip through About must not reload the form or lose an imported template.
+        if (page == AboutPage) return;
+        if (page == DevicesPage)
+        {
+            editingSettings = false;
+            Refresh(true);
+            return;
+        }
+        if (editingSettings) return;
+        editingSettings = true;
         MakeOwner.IsChecked = false;
         ShowRole(data);
         baseline = data.Server; LoadServer(baseline); MachineName.Text = data.Settings.Name; IdentityText.Text = data.Id; StartPort.Text = data.Settings.Start.ToString(); Target.Text = data.Settings.Target.ToString();
-        Publish.IsChecked = data.Settings.Publish; Auto.IsChecked = runtime.Autostart; DataPath.Text = runtime.DataDirectory; ResetClear(); ShowNotice("");
+        Publish.IsChecked = data.Settings.Publish; Auto.IsChecked = runtime.Autostart; DataPath.Text = runtime.DataDirectory;
         disableLegacy = false;
         UpdateSettingsText();
     }
     private void ShowNotice(string text, bool error = false)
     {
+        AssistPanel.Visibility = Visibility.Collapsed;
         Notice.Foreground = error ? Brushes.SaddleBrown : Brushes.DarkGreen;
         Notice.Text = text;
     }
@@ -245,7 +278,8 @@ public partial class MainWindow : Window
         Host.Text = s?.Host ?? ""; ServerPort.Text = (s?.Port ?? 7000).ToString(); Token.Password = s?.Token ?? "";
         Tls.IsChecked = s?.Tls ?? true; Protocol.SelectedItem = Protocol.Items.Cast<ComboBoxItem>().First(x => (string)x.Content == (s?.Protocol ?? "tcp"));
     }
-    private void SettingsClick(object sender, RoutedEventArgs e) => SettingsScreen();
+    private void SettingsClick(object sender, RoutedEventArgs e) => Navigate(SettingsPage);
+    private void AboutClick(object sender, RoutedEventArgs e) => Navigate(AboutPage);
     private async void AllowClick(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: RemovedDevice device }) return;
@@ -256,8 +290,7 @@ public partial class MainWindow : Window
             ShowNotice(Ui.L("Allowed", device.DisplayName, device.ShortId));
         });
     }
-    private void DevicesClick(object sender, RoutedEventArgs e) => DeviceScreen();
-    private void CancelClick(object sender, RoutedEventArgs e) => DeviceScreen();
+    private void DevicesClick(object sender, RoutedEventArgs e) => Navigate(DevicesPage);
     private void SelectionChanged(object sender, SelectionChangedEventArgs e) { if (switching) return; selected = Devices.SelectedItem as DeviceRow; LocalMappingOnly.IsChecked = false; Detail(true); }
     private bool EditingPublishedPort => selected?.Self == true || (data.Owner && LocalMappingOnly.IsChecked != true);
     private void MappingModeChanged(object sender, RoutedEventArgs e) => Detail(true);
@@ -342,7 +375,7 @@ public partial class MainWindow : Window
                 return;
             }
         }
-        DeviceScreen(); ShowNotice(changed ? enable ? Ui.L("BootEnabled") : Ui.L("BootDisabled") : Ui.L("Saved"));
+        Navigate(DevicesPage); ShowNotice(changed ? enable ? Ui.L("BootEnabled") : Ui.L("BootDisabled") : Ui.L("Saved"));
     });
     private void ImportClick(object sender, RoutedEventArgs e)
     {

@@ -13,12 +13,16 @@ internal static partial class Checks
     {
         internal byte[] Data = "PK\u0003\u0004synthetic download for transport checks"u8.ToArray();
         internal string GitHubVersion = "1.10.0", GiteeVersion = "1.10.0";
-        internal bool Conflict, GiteeLogin, BrokenGitHub, BrokenGitee, SlowGitee, NoMetadata;
+        internal bool Conflict, GiteeLogin, BrokenGitHub, BrokenGitee, SlowGitee, NoMetadata, RawBlocked, ProbeTimeout;
+        internal int Interrupt;
+        internal bool IgnoreRange;
+        internal readonly List<long> Offsets = [];
         internal readonly List<Mirror> Downloads = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Uri uri = request.RequestUri!;
             bool gitee = uri.Host == "gitee.com";
+            bool api = uri.Host == "api.github.com";
             if (uri.AbsolutePath.EndsWith("/contents/dist"))
             {
                 if (NoMetadata || gitee && GiteeVersion == "") return new(HttpStatusCode.Forbidden);
@@ -35,18 +39,37 @@ internal static partial class Checks
                 });
                 return new(HttpStatusCode.OK) { Content = new StringContent(json) };
             }
-            if (!gitee && uri.Host != "raw.githubusercontent.com" || uri.Scheme != "https") throw new Exception("untrusted address");
+            if (api && (request.Headers.Accept.Single().MediaType != "application/vnd.github.raw+json" ||
+                !uri.PathAndQuery.EndsWith("?ref=main"))) throw new Exception("unexpected API request");
+            if (!api && !gitee && uri.Host != "raw.githubusercontent.com" || uri.Scheme != "https") throw new Exception("untrusted address");
             if (!uri.AbsolutePath.EndsWith("/dist/FRPDeskLink-v1.10.0-win-x64.zip", StringComparison.Ordinal))
                 throw new Exception("incorrect update archive name");
             if (gitee && GiteeLogin) return new(HttpStatusCode.Forbidden);
-            if (request.Headers.Range != null)
+            if (RawBlocked && !api && !gitee) return new(HttpStatusCode.NotFound);
+            var range = request.Headers.Range?.Ranges.Single();
+            if (range?.To != null)
             {
-                await Task.Delay(gitee == SlowGitee ? 95 : 5, token);
+                if (ProbeTimeout) throw new TaskCanceledException();
+                await Task.Delay(api ? 155 : gitee == SlowGitee ? 95 : 5, token);
                 var bytes = new ByteArrayContent(Data);
                 bytes.Headers.ContentRange = new ContentRangeHeaderValue(0, Data.Length - 1, Data.Length);
                 return new(HttpStatusCode.PartialContent) { Content = bytes };
             }
-            Downloads.Add(gitee ? Mirror.Gitee : Mirror.GitHub);
+            Downloads.Add(gitee ? Mirror.Gitee : api ? Mirror.GitHubApi : Mirror.GitHub);
+            Offsets.Add(range?.From ?? 0);
+            if (Interrupt > 0)
+            {
+                Interrupt--;
+                var shortBody = new StreamContent(new MemoryStream(Data, 0, 12));
+                shortBody.Headers.ContentLength = Data.Length;
+                return new(HttpStatusCode.OK) { Content = shortBody };
+            }
+            if (range?.From is long offset && !IgnoreRange)
+            {
+                var body = new ByteArrayContent(Data[(int)offset..]);
+                body.Headers.ContentRange = new ContentRangeHeaderValue(offset, Data.Length - 1, Data.Length);
+                return new(HttpStatusCode.PartialContent) { Content = body };
+            }
             byte[] data = Data.ToArray();
             if (gitee ? BrokenGitee : BrokenGitHub) data[^1] ^= 1;
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(data) };
@@ -72,15 +95,15 @@ internal static partial class Checks
         }
     }
 
-    internal static HttpClient MockUpdates() => new(new TestSources());
+    internal static HttpClient MockUpdates(bool offline = false) => new(new TestSources { NoMetadata = offline });
 
-    private static async Task<int> CheckUpdates(string workspace, string root, bool live)
+    private static async Task<int> CheckUpdates(string workspace, string root, string mode)
     {
         Directory.CreateDirectory(root);
         string download = Path.Combine(root, "package.zip");
         CancellationToken token = CancellationToken.None;
         var progress = new Status();
-        if (live)
+        if (mode == "update-live")
         {
             var target = await UpdateFeed.Default.Latest(new Version(1, 4, 0), token) ?? throw new Exception("No published release");
             Console.WriteLine($"Public catalog {target.FileName}, {string.Join(", ", target.Mirrors)}");
@@ -128,17 +151,38 @@ internal static partial class Checks
         stub.SlowGitee = false;
         stub.GiteeLogin = true;
         await ExpectDownload(Mirror.GitHub);
+        stub.RawBlocked = true;
+        await ExpectDownload(Mirror.GitHubApi);
+        stub.ProbeTimeout = true;
+        await ExpectDownload(Mirror.GitHubApi);
+        stub.Offsets.Clear();
+        stub.Interrupt = 1;
+        await ExpectDownload(Mirror.GitHubApi, Mirror.GitHubApi);
+        Must(stub.Offsets.SequenceEqual([0L, 12L]), "resume after an interrupted transfer");
+        stub.Interrupt = 1;
+        stub.IgnoreRange = true;
+        await ExpectDownload(Mirror.GitHubApi, Mirror.GitHubApi);
+        stub.IgnoreRange = false;
+        stub.Interrupt = 2;
+        try { await feed.Download(release, download, progress, token, root); throw new Exception("missing interruption"); }
+        catch (DownloadFailed) { Must(File.Exists(Path.Combine(root, UpdateFeed.ResumeFile)), "partial kept on requester for retry"); }
+        stub.Offsets.Clear();
+        await feed.Download(release, download, progress, token, root);
+        Must(stub.Offsets.SequenceEqual([12L]) && !File.Exists(Path.Combine(root, UpdateFeed.ResumeFile)), "retry restores the matching prefix");
+        File.Delete(download);
+        stub.RawBlocked = stub.ProbeTimeout = false;
         stub.GiteeLogin = false;
         stub.BrokenGitee = true;
         await ExpectDownload(Mirror.Gitee, Mirror.GitHub);
         stub.BrokenGitHub = true;
         try { await feed.Download(release, download, progress, token); throw new Exception("accepted corruption"); }
-        catch (HttpRequestException) { Must(!File.Exists(download), "two corrupt downloads leave no partial file"); }
+        catch (HttpRequestException) { Must(!File.Exists(download), "corrupt downloads leave no partial file"); }
         using var stop = new CancellationTokenSource();
         stop.Cancel();
         try { await feed.Download(release, download, progress, stop.Token); throw new Exception("ignored cancellation"); }
         catch (OperationCanceledException) { Must(!File.Exists(download), "cancelled update leaves no output"); }
 
+        if (mode == "update-network") return 0;
         CheckLicenseMigration(Path.Combine(root, "notices"));
         string zip = Path.Combine(workspace, "dist", UpdateRelease.ArchiveName(UpdateFeed.Current));
         if (UpdateFeed.Current == new Version(1, 7, 2)) CheckLegacyBridge(workspace, zip);

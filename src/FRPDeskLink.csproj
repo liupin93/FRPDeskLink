@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>1.7.3</Version>
+    <Version>1.7.4</Version>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
@@ -16,6 +16,7 @@
     <ApplicationIcon>Assets/tray.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup><InternalsVisibleTo Include="DeskLink.Checks"/></ItemGroup>
+  <ItemGroup><PackageReference Include="System.Net.Http.WinHttpHandler" Version="8.0.3"/></ItemGroup>
   <ItemGroup><EmbeddedResource Include="ReleasePublicKey.txt" LogicalName="ReleasePublicKey"/></ItemGroup>
   <ItemGroup><Resource Include="Assets/*.png;Assets/tray.ico"/></ItemGroup>
   <ItemGroup>

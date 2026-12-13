@@ -83,11 +83,12 @@ internal sealed class Transport : IDisposable
     {
         if (port == 0) throw new IOException("FRP 访问入口正在准备。");
         var client = new TcpClient(AddressFamily.InterNetwork);
+        SslStream? ssl = null;
         try
         {
             await client.ConnectAsync(IPAddress.Loopback, port, ct);
             string remote = "";
-            var ssl = new SslStream(client.GetStream(), false, (_, cert, _, _) =>
+            ssl = new SslStream(client.GetStream(), false, (_, cert, _, _) =>
             {
                 if (cert == null) return false;
                 remote = Values.Id(cert); return expected == null || remote == expected;
@@ -103,7 +104,7 @@ internal sealed class Transport : IDisposable
             await Frames.Write(ssl, request, ct);
             return new(client, ssl);
         }
-        catch { client.Dispose(); throw; }
+        catch { client.Dispose(); ssl?.Dispose(); throw; }
     }
     internal async Task Serve(TcpClient client, byte[] key, Func<string, SignedCall, SslStream, Task> process, CancellationToken stop)
     {

@@ -31,6 +31,7 @@ public partial class TrayPanel : Window
     internal void UpdateStatus(TrayStatus status)
     {
         DataContext = status;
+        Assisting.Visibility = status.Assistance.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         bool expanded = status.Detail.Length != 0;
         Brand.Visibility = Summary.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
         AlertIdentity.Visibility = Alert.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
