@@ -27,9 +27,11 @@ FRPDeskLink-Signing/
 !/dist/full/
 /dist/*/*
 !/dist/client/FRPDeskLink-v1.8.0-win-x64.zip
+!/dist/client/FRPDeskLink-v1.8.1-win-x64.zip
 !/dist/runtime/dotnet-desktop-10.0.16-win-x64.zip
 !/dist/frp/frpc-0.68.1-win-x64.zip
 !/dist/full/FRPDeskLink-v1.8.0-full-win-x64.zip
+!/dist/full/FRPDeskLink-v1.8.1-full-win-x64.zip
 **/.FRPDeskLink-update-*/
 
 # Local FRP binaries, design material and environment-specific reports.

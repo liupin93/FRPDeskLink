@@ -29,6 +29,10 @@ You need a working FRP server (frps) and two trusted PCs. In this example, A man
 
 The controller can also share its desktop with registered PCs. **Online · Shared** means that the PC recently responded and published its FRP endpoint. **Connect** also checks for a Remote Desktop response. A successful desktop connection clears an earlier tunnel error, including when connecting directly with mstsc. A port conflict clears once the local listener can bind.
 
+**Online · Desktop connected** means the two PCs have an active desktop channel through FRPDeskLink. If A connects to C, C also sees A online. A's own sharing settings determine whether C can connect back. If a PC is online and its sharing status is unknown, you can try connecting.
+
+The app tracks device list sync separately from desktop connections. A brief sync timeout does not immediately trigger a warning. If sync keeps failing while the controller is still reachable, the app shows **Device list sync interrupted. Retrying.** If the app also loses contact with the controller, it reports the controller as unavailable. Other PCs can continue using their existing desktop channels.
+
 ## Understand the controller
 
 - On A, the first row reads **This PC · Controller**. On another PC, **This PC** identifies the current computer and **Controller** identifies A.

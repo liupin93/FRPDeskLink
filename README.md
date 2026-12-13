@@ -4,7 +4,7 @@
 
 FRPDeskLink 是一款适用于 Windows 10 及以上 x64 系统的远程桌面托盘工具。它通过已有的 FRP 服务器连接组内电脑。你可以在设备列表里选一台电脑，直接打开 Windows 远程桌面。
 
-**[下载 FRPDeskLink 1.8.0 · Windows x64 完整包（约 81 MiB）](dist/full/FRPDeskLink-v1.8.0-full-win-x64.zip?raw=true)**
+**[下载 FRPDeskLink 1.8.1 · Windows x64 完整包（约 81 MiB）](dist/full/FRPDeskLink-v1.8.1-full-win-x64.zip?raw=true)**
 
 将完整包解压到一个空目录，运行 `FRPDeskLink.exe`。保留随包的 `dotnet`、`tools`、`frpc.exe` 和 `release.json`，无需另装 .NET。
 
@@ -52,7 +52,7 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 在命令末尾追加 `ui` 可验证窗口和托盘，`cleanup` 验证取消与确认清理，`boot` 验证计划任务定义、后台接入和连接保持。测试使用模拟凭据及独立注册表项，不会注册真实任务。
 
-追加 `language` 可单独检查中英文资源、配置导入和错误提示，无需启动 FRP。仓库内有对应的正式签名 ZIP 时，追加 `update` 可验证签名、许可目录迁移、后台副本选择和回滚。`rejoin` 验证清空后的重新登记。`update-live` 会从公开目录下载并验证分包，需等 1.8.0 或更高版本的签名清单发布后运行。
+追加 `language` 可单独检查中英文资源、配置导入和错误提示，无需启动 FRP。`presence` 模拟心跳和主控同步中断，验证桌面连接两端的在线状态和托盘计数。仓库内有对应的正式签名 ZIP 时，追加 `update` 可验证签名、许可目录迁移、后台副本选择和回滚。`rejoin` 验证清空后的重新登记。`update-live` 会从公开目录下载并验证分包，需等 1.8.0 或更高版本的签名清单发布后运行。
 
 `update-network` 模拟下载源切换、登录限制、断点续传和损坏文件。`update-group` 使用本地 frps、三个隔离客户端和 `dist` 中的签名包，检查自动选择、切换设备、取消及撤销授权。
 

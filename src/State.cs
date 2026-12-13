@@ -178,6 +178,7 @@ internal enum PortUpdateStatus { None, Pending, Confirmed }
 internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int Port, int LocalPort, string Status, string Desktop, string Detail, bool Live, PortUpdateStatus PortUpdate, string? ReplacementId = null)
 {
     public bool CanAssist { get; init; }
+    public bool DesktopConnected { get; init; }
     public string Role => (Self, IsOwner) switch
     {
         (true, true) => Ui.L("ThisOwner"),
@@ -187,13 +188,14 @@ internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int P
     };
     public string Connection => ReplacementId != null ? Ui.L("RejoinPending") :
         PortUpdate == PortUpdateStatus.Pending ? Ui.Message(Status) + " · " + Ui.L("PortPending") :
-        Live ? Ui.Message(Status) + " · " + Ui.Message(Desktop) : Ui.Message(Status);
+        Live && DesktopConnected ? Ui.Message(Status) + " · " + Ui.Message("桌面已连接") :
+        Live && Desktop != "发布状态未知" ? Ui.Message(Status) + " · " + Ui.Message(Desktop) : Ui.Message(Status);
     public string Advertised => Port == 0 ? Ui.L("Pending") : Port.ToString();
     public string Address => LocalPort > 0 ? "127.0.0.1:" + LocalPort : "—";
     public bool PortConflict => Detail.StartsWith("本地端口", StringComparison.Ordinal);
     public string AddressHint => Port == 0 ? "" : Ui.L(Self ? "OtherUsage" : PortConflict ? "LocalConflict" : "LocalUsage");
-    public bool CanAct => Port > 0 && (Self || PortConflict || !Live || Desktop == "已发布");
-    public string Action => Ui.L(ReplacementId != null ? "RejoinReview" : Port == 0 ? "Pending" : Self ? "Edit" : PortConflict ? "Resolve" : !Live ? "Attempt" : CanAct ? "Connect" : "NotShared");
+    public bool CanAct => Port > 0 && (Self || PortConflict || !Live || Desktop != "未发布");
+    public string Action => Ui.L(ReplacementId != null ? "RejoinReview" : Port == 0 ? "Pending" : Self ? "Edit" : PortConflict ? "Resolve" : !Live || Desktop == "发布状态未知" ? "Attempt" : CanAct ? "Connect" : "NotShared");
 }
 internal record RemovedDevice(string Id, string? Name)
 {

@@ -29,9 +29,10 @@ internal static class Frames
 }
 internal sealed class Endpoint : IDisposable
 {
+    internal const int Capacity = 40;
     private readonly TcpListener listener;
     private readonly CancellationTokenSource stopping = new();
-    private readonly SemaphoreSlim slots = new(40);
+    private readonly SemaphoreSlim slots = new(Capacity, Capacity);
     internal int Port { get; }
     internal Endpoint(int port, Func<TcpClient, Task> handler, IPAddress? address = null)
     {

@@ -5,9 +5,6 @@ internal sealed partial class Agent
     internal const string RejoinRequested = "请在主控的同名设备行核对身份，确认重新登记。";
     internal const string Replaced = "此设备标识已被替换，请使用重新登记后的客户端。";
     private const string RejoinExpired = "重新登记请求已变化或过期，请刷新后核对。";
-    private static readonly TimeSpan ActiveWindow = TimeSpan.FromSeconds(12);
-    private readonly DateTime started = DateTime.UtcNow;
-    private readonly Dictionary<string, DateTime> recentSync = new();
     private readonly Dictionary<string, (string Id, DateTime Seen, DateTime ReviewAfter)> pendingRejoins = new();
 
     // Only upgraded controllers request this extra signed exchange. Pin it to the
@@ -35,9 +32,7 @@ internal sealed partial class Agent
 
     private Response SyncRegistered(string id, RecoveryRequest? recovery)
     {
-        recentSync[id] = DateTime.UtcNow;
-        pendingRejoins.Remove(id);
-        offline.Remove(id);
+        Contact(id);
         bool needsTicket = state.Tickets?.ContainsKey(id) != true;
         if (needsTicket && recovery?.Ticket is { } ticket && ticket.IsValid())
         {
@@ -49,9 +44,8 @@ internal sealed partial class Agent
 
     private bool InUse(string id)
     {
-        var now = DateTime.UtcNow;
-        return sessions.ContainsKey(id) || now - presence.GetValueOrDefault(id).Seen < ActiveWindow ||
-            !offline.Contains(id) && now - recentSync.GetValueOrDefault(id, started) < ActiveWindow;
+        var peer = activity.GetValueOrDefault(id);
+        return sessions.ContainsKey(id) || peer?.Offline != true && Recent(peer?.Contact ?? started, Environment.TickCount64);
     }
 
     private Response RequestRejoin(Device previous, string id, RecoveryRequest? request)

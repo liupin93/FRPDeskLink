@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.8.0 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.8.0-full-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.8.1 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.8.1-full-win-x64.zip?raw=true)**
 
 Extract the full ZIP into an empty folder and run `FRPDeskLink.exe`. Keep `dotnet`, `tools`, `frpc.exe` and `release.json` together. No system-wide .NET installation is required.
 
@@ -52,7 +52,7 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 Append `ui` to exercise the window and tray, `cleanup` to test canceling and confirming a reset, or `boot` to validate the task definition, background attachment and connection continuity. Checks use synthetic credentials and isolated registry keys. They do not register a real task.
 
-Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. With a matching signed release in `dist`, append `update` to test signatures, license folder migration, boot selection and rollback. Use `rejoin` for client resets. Run `update-live` after the signed catalog for 1.8.0 or later is available on the public mirrors.
+Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. Use `presence` to check both ends of a desktop session and the tray count during heartbeat and controller sync outages. With a matching signed release in `dist`, append `update` to test signatures, license folder migration, boot selection and rollback. Use `rejoin` for client resets. Run `update-live` after the signed catalog for 1.8.0 or later is available on the public mirrors.
 
 `update-network` simulates switching sources, sign-in restrictions, partial downloads and corrupt files. `update-group` uses local frps, three isolated clients and a signed ZIP in `dist` to test automatic selection, failover, cancellation and revocation.
 

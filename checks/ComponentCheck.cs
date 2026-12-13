@@ -96,6 +96,26 @@ internal static partial class Checks
             Path.GetRelativePath(full, x).Replace('\\', '/'), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(x))))),
             $"full and split layouts match for all {all.Length} files");
 
+        // Exercise the first public split installation, including actual file reuse and rollback.
+        string original = Path.Combine(dist, "full", "FRPDeskLink-v1.8.0-full-win-x64.zip");
+        if (index.Version > new Version(1, 8, 0) && File.Exists(original))
+        {
+            string installed = Path.Combine(root, "original"), patch = Path.Combine(root, "patch");
+            ZipFile.ExtractToDirectory(original, installed);
+            var previous = InstalledRelease.Read(installed);
+            previous.Verify(installed);
+            web.Requests.Clear();
+            await feed.PrepareComponents(target, installed, patch, previous.Version, status, ct, root, false);
+            if (previous.Runtime == release.Runtime && previous.Frpc == release.Frpc)
+                Must(web.Requests.SequenceEqual([index.Client.File]), $"{previous.Version} to {release.Version} requests only the client ZIP");
+            var installer = new ComponentInstall(installed, patch, release);
+            installer.Install();
+            release.Verify(installed);
+            installer.Restore();
+            previous.Verify(installed);
+            Must(InstalledRelease.Read(installed).Version == previous.Version, "signed split upgrade rolls back to the original release");
+        }
+
         var older = release with { Version = new Version(1,7,6) };
         var oldDotnet = older.Runtime with { Version = new Version(10,0,0) };
         var oldFrpc = older.Frpc with { Version = new Version(0,67,0) };

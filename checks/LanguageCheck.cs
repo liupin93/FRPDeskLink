@@ -48,6 +48,12 @@ internal static partial class Checks
         foreach (var choice in new[] { LanguageChoice.English, LanguageChoice.Chinese })
         {
             Ui.Use(choice);
+            var remote = local with { Self = false, DesktopConnected = true, Desktop = "发布状态未知" };
+            Must(remote.CanAct && remote.Action == Ui.L("Attempt") &&
+                remote.Connection == (Ui.English ? "Online · Desktop connected" : "在线 · 桌面已连接") &&
+                (remote with { DesktopConnected = false }).Connection == Ui.Message("在线") &&
+                !(remote with { Desktop = "未发布" }).CanAct,
+                "desktop activity and reverse sharing are independent " + choice);
             var ready = TrayStatus.From(view);
             var sharing = TrayStatus.From(view with { Settings = new(local.Name, Publish: true) });
             var login = TrayStatus.From(view with { Network = "FRP 认证失败，请核对服务器令牌" });
