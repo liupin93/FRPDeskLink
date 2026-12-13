@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.8.1 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.8.1-full-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.9.0 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.9.0-full-win-x64.zip?raw=true)**
 
 Extract the full ZIP into an empty folder and run `FRPDeskLink.exe`. Keep `dotnet`, `tools`, `frpc.exe` and `release.json` together. No system-wide .NET installation is required.
 
@@ -13,14 +13,17 @@ Extract the full ZIP into an empty folder and run `FRPDeskLink.exe`. Keep `dotne
 ## Quick start
 
 1. Have a working frps server ready. Extract the complete release to a permanent folder on each PC. Start `FRPDeskLink.exe`.
-2. On A, open **Settings**, enter the server address, port, token and a unique device name. Select **Use this PC as the controller** and save. Choose one controller per group.
-3. On B, enter the same server and credentials with a different name. Leave the controller option unchecked. Check that Windows Remote Desktop is enabled, select **Share this desktop with the group** and save.
+2. On A, choose **Servers → Add server** and enter a label, address, port and token. Under **This PC**, enter a unique device name and select **Use this PC as the controller**. Save and click **Enable**. Choose one controller per group.
+3. On B, add the same server and credentials with a different device name. Leave the controller option unchecked. Check that Windows Remote Desktop is enabled, select **Share this desktop with the group**, save and enable the card.
 4. On A, click **Connect** beside B. In the example above, use `127.0.0.1:17511` on WORK-A to reach OFFICE-B. Sign in with a Windows account authorized for remote access on OFFICE-B.
 
 Share the server token only with trusted devices. Desktop sharing is off by default. FRPDeskLink uses STCP so you do not need a public desktop port for each PC.
 
 ## Everyday use
 
+- On first launch, 1.9.0 moves your existing configuration to an active card named **Default server** under **Servers**. The default name follows the display language. Custom names stay as entered. You can save several profiles and run one at a time. Switching tests the target before asking to disconnect. Editing a card keeps its identity and ports. Adding a card creates a separate identity.
+- Open **Devices** to connect or copy addresses. Choose **Manage server** to edit ports, remove or readmit devices and review registration requests.
+- Open **Logs** between Settings and About. Filter by server, level or date, search, copy or clear entries. You can view history for disabled servers. Logs are encrypted per server and stored by day. Change retention in Settings from the default 30 days to any value from 1 to 99.
 - **About** Select **About** in the sidebar to see the installed version and developer, copy the contact email or open the GitHub, Gitee and license pages.
 - **Updates** Existing 1.7.x clients migrate through 1.7.5. From 1.8.0, a new app release specifies the required .NET and frpc versions. When both components are intact and unchanged, the updater downloads only the client ZIP. Approve any boot migration while still connected. On 1.6.x with Start at boot enabled, read the [manual upgrade instructions](docs/UserGuide.en.md) first.
 - **Download recovery** Starting in 1.7.4, the updater reads the current Windows proxy settings and tries GitHub Raw, the GitHub API and eligible Gitee mirrors. If this PC cannot download, select **Update via group**. The app picks an online helper automatically. The helper shows a status message and streams the ZIP without caching it. Relaying component packages requires 1.7.5 or later on both PCs.
@@ -28,7 +31,7 @@ Share the server token only with trusted devices. Desktop sharing is off by defa
 
 - **Language** follows the Windows display language on first launch. Chinese locales use Simplified Chinese. The fallback is English. A selection in **Settings → 语言 / Language** takes effect immediately.
 - **Ports** stay with each device identity. The controller checks for conflicts before a change. You can also adjust a mapping on the connecting PC alone.
-- **Tray** mode keeps connections active when you minimize or close the window. Hover over the icon for local status and the number of other PCs online. Click for details or settings. Exiting stops the connections and frpc processes managed by the app.
+- **Tray** mode keeps connections active when you minimize or close the window. Hover over the icon to see the active server, this PC’s name and role, the connection status and the number of other PCs online. Click for troubleshooting details or settings. Exiting stops the connections and frpc processes managed by the app.
 - **Start at boot** optionally uses Windows Task Scheduler to connect before sign-in. The app installs no Windows service.
 
 The [user guide](docs/UserGuide.en.md) covers offline controllers, removal and readmission, port changes, upgrades, local data and troubleshooting. If you use a boot task, read the upgrade steps first. The task runs a separate copy of the program.
@@ -52,7 +55,7 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 Append `ui` to exercise the window and tray, `cleanup` to test canceling and confirming a reset, or `boot` to validate the task definition, background attachment and connection continuity. Checks use synthetic credentials and isolated registry keys. They do not register a real task.
 
-Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. Use `presence` to check both ends of a desktop session and the tray count during heartbeat and controller sync outages. With a matching signed release in `dist`, append `update` to test signatures, license folder migration, boot selection and rollback. Use `rejoin` for client resets. Run `update-live` after the signed catalog for 1.8.0 or later is available on the public mirrors.
+Append `profiles` to test three loopback servers, identity isolation, migration, encrypted logs and recovery. Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. Use `presence` to check both ends of a desktop session and the tray count during heartbeat and controller sync outages. With a matching signed release in `dist`, append `update` to test signatures, license folder migration, boot selection and rollback. Use `rejoin` for client resets. Run `update-live` after the signed catalog for 1.8.0 or later is available on the public mirrors.
 
 `update-network` simulates switching sources, sign-in restrictions, partial downloads and corrupt files. `update-group` uses local frps, three isolated clients and a signed ZIP in `dist` to test automatic selection, failover, cancellation and revocation.
 

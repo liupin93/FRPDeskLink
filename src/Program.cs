@@ -89,7 +89,7 @@ internal static class Program
                 return 1;
             }
         }
-        try { main = new MainWindow(new DesktopRuntime(attach), UpdateInstall.Portable ? UpdateFeed.Default : null); }
+        try { main = new MainWindow(new DesktopRuntime(attach, update != Guid.Empty && !restored), UpdateInstall.Portable ? UpdateFeed.Default : null); }
         catch (StoppedAtLoginException) { return 0; }
         catch (Exception) when (update != Guid.Empty) { return 1; }
         catch (Exception e) { MessageBox.Show(Ui.L("StartupFailed") + "\n" + Ui.Error(e), "FRPDeskLink"); return 1; }

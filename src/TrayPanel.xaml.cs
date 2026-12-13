@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using Forms = System.Windows.Forms;
@@ -31,10 +32,16 @@ public partial class TrayPanel : Window
     internal void UpdateStatus(TrayStatus status)
     {
         DataContext = status;
+        ServerName.Visibility = status.ServerName.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Peers.Visibility = status.Count.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Assisting.Visibility = status.Assistance.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         bool expanded = status.Detail.Length != 0;
-        Brand.Visibility = Summary.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
-        AlertIdentity.Visibility = Alert.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        Reason.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumnSpan(StatusLine, expanded ? 2 : 1);
+        Grid.SetRow(Peers, expanded ? 2 : 0);
+        Grid.SetColumn(Peers, expanded ? 0 : 1);
+        Grid.SetColumnSpan(Peers, expanded ? 2 : 1);
+        Peers.Margin = expanded ? new Thickness(0, 7, 0, 0) : new Thickness(8, 0, 0, 0);
     }
 
     // Keep the edge next to the tray fixed when a warning wraps or clears.

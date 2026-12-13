@@ -9,15 +9,15 @@ internal sealed class DesktopRuntime : IAsyncDisposable
     private readonly BootProfile boot;
     private readonly IBootTask? tasks;
     internal static string DefaultDirectory => Path.Combine(LocalAppData(), "FRPDeskLink");
-    internal DesktopRuntime(bool attach) : this(DefaultDirectory, Path.Combine(AppContext.BaseDirectory, "frpc.exe"),
-        RunKey, new BootTask(), attach) { }
+    internal DesktopRuntime(bool attach, bool deferUpgrade = false) : this(DefaultDirectory, Path.Combine(AppContext.BaseDirectory, "frpc.exe"),
+        RunKey, new BootTask(), attach, deferUpgrade: deferUpgrade) { }
     private static string LocalAppData()
     {
         string? path = Environment.GetEnvironmentVariable("LOCALAPPDATA");
         return path != null && Path.IsPathFullyQualified(path) ? path : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     }
     internal DesktopRuntime(string root, string frpc, string startupKey, IBootTask? tasks = null, bool attach = false,
-        UpdateFetcher? fetcher = null)
+        UpdateFetcher? fetcher = null, bool deferUpgrade = false)
     {
         if (!File.Exists(frpc)) throw new FileNotFoundException("请将随包的 frpc.exe 与 FRPDeskLink.exe 放在同一目录。");
         DataDirectory = Path.GetFullPath(root);
@@ -29,6 +29,7 @@ internal sealed class DesktopRuntime : IAsyncDisposable
         if (boot.Enabled && !boot.Exists) throw new IOException("开机数据缺失，已保留原设备，请检查本机数据目录。");
         if (boot.Exists)
         {
+            BootProfile.ProtectDirectory(Path.Combine(root, "Logs"), true);
             var client = new BackgroundClient(boot);
             for (int i = 0; i < 10; ++i)
             {
@@ -53,7 +54,7 @@ internal sealed class DesktopRuntime : IAsyncDisposable
             }
             if (!boot.Enabled) boot.Restore();
         }
-        Agent = new Agent(DataDirectory, frpc, shared: boot.Enabled ? boot : null, fetcher: fetcher);
+        Agent = new ProfileManager(DataDirectory, frpc, shared: boot.Enabled ? boot : null, fetcher: fetcher, deferUpgrade: deferUpgrade);
         if (boot.Enabled) boot.SetStopped(false);
     }
 
@@ -73,7 +74,7 @@ internal sealed class DesktopRuntime : IAsyncDisposable
         }
     }
     internal bool Autostart => boot.Enabled;
-    internal bool LegacyWorker => Agent is BackgroundClient && File.Exists(Path.Combine(boot.Root, "managed.json"));
+    internal bool LegacyWorker => Agent is BackgroundClient && (Agent.View() is { Server: not null, Profiles.Length: 0 } || File.Exists(Path.Combine(boot.Root, "managed.json")));
     internal Task PrepareAutostartUpdate(Guid? session = null) =>
         Autostart && tasks is BootTask ? BootTask.EnsureCurrent(session) : Task.CompletedTask;
     internal bool LegacyLogin => !Autostart && LoginAction != null;
@@ -101,7 +102,7 @@ internal sealed class DesktopRuntime : IAsyncDisposable
             try
             {
                 boot.Prepare();
-                if (Agent is Agent local) local.ShareProfile(boot);
+                if (Agent is ProfileManager local) local.ShareProfile(boot);
                 await tasks.Change(true);
                 registered = true;
                 LoginAction = TrayCommand;
@@ -111,7 +112,7 @@ internal sealed class DesktopRuntime : IAsyncDisposable
             {
                 if (registered) await tasks.Change(false);
                 LoginAction = previous;
-                if (Agent is Agent local)
+                if (Agent is ProfileManager local)
                 {
                     local.UseUserProfile(DataDirectory);
                     boot.Clear();
@@ -126,7 +127,7 @@ internal sealed class DesktopRuntime : IAsyncDisposable
             LoginAction = null;
             // An attached worker keeps its connections until explicit exit. Copy its
             // final state back only after it releases the exclusive profile lock.
-            if (Agent is Agent local)
+            if (Agent is ProfileManager local)
             {
                 local.UseUserProfile(DataDirectory);
                 boot.Clear();
@@ -134,6 +135,13 @@ internal sealed class DesktopRuntime : IAsyncDisposable
         }
     }
     private static string TrayCommand => "\"" + Environment.ProcessPath + "\" --tray --attach";
+    // During boot mode the worker writes the machine-protected catalog. After
+    // deleting a server, rotate any dormant user copy as well, including its backup.
+    internal void RefreshUserArchive()
+    {
+        if (Agent is not BackgroundClient || !boot.Exists) return;
+        new Storage(DataDirectory).RefreshArchive(boot.Store.ReadCatalog() ?? throw new InvalidDataException());
+    }
     internal async Task ClearDataAndStop()
     {
         await SetAutostart(false);
@@ -143,7 +151,7 @@ internal sealed class DesktopRuntime : IAsyncDisposable
     }
     public async ValueTask DisposeAsync()
     {
-        if (Agent is Agent && boot.Enabled) boot.SetStopped(true);
+        if (Agent is ProfileManager && boot.Enabled) boot.SetStopped(true);
         await Agent.DisposeAsync();
         if (!boot.Enabled) boot.Restore();
     }

@@ -9,16 +9,15 @@ internal interface IAgent : IAsyncDisposable
     string Id { get; }
     Snapshot View();
     Task<Response> Execute(Command command);
-    Task<Response> TestDesktop(string id);
     Task<UpdateStream> FetchUpdate(string id, UpdateQuery request, CancellationToken token);
 }
 
 internal sealed partial class Agent : IAgent
 {
     private readonly object gate = new();
-    private Storage store;
-    private readonly FileStream lease;
-    private FileStream? bootLease;
+    private readonly Action<LocalState> persist;
+    private readonly FileStream? lease;
+    private readonly Action<EventCode, Severity, string?, int>? report;
     private LocalState state;
     private readonly Transport transport;
     private readonly FrpProcess frp;
@@ -32,65 +31,67 @@ internal sealed partial class Agent : IAgent
     private readonly Dictionary<string, HashSet<CancellationTokenSource>> sessions = new();
     private readonly HashSet<CancellationTokenSource> inboundSessions = [];
     private string directory = "等待连接";
-    private readonly Task worker;
+    private Task? worker;
     private int disposed;
     public string Id => transport.Id;
     private LocalState Current { get { lock (gate) return state; } }
-    internal Agent(string root, string exe, IPAddress? mappingAddress = null, bool background = false, BootProfile? shared = null,
-        UpdateFetcher? fetcher = null)
+    internal Agent(string root, string exe, IPAddress? mappingAddress = null, UpdateFetcher? fetcher = null,
+        LocalState? initial = null, Action<LocalState>? save = null, Action<EventCode, Severity, string?, int>? log = null)
     {
         fetchUpdate = fetcher ?? UpdateFeed.Default.FetchForPeer;
         this.mappingAddress = mappingAddress ?? IPAddress.Loopback;
+        report = log;
         Directory.CreateDirectory(root);
-        lease = new FileStream(Path.Combine(root, "device.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         try
         {
-            if (shared != null) bootLease = shared.Lock();
-            store = shared?.Store ?? new Storage(root, background);
-            state = store.Load();
-            Storage.RemoveLegacyRuntime(root);
-            if (shared != null)
+            if (initial == null)
             {
-                Storage.RemoveLegacyRuntime(shared.Root);
-                shared.UpgradeKey();
+                lease = new FileStream(Path.Combine(root, "device.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                var store = new Storage(root);
+                state = store.Load();
+                persist = next => store.Save(next);
+                Storage.RemoveLegacyRuntime(root);
+            }
+            else
+            {
+                state = initial;
+                persist = save ?? throw new ArgumentNullException(nameof(save));
             }
             transport = new(state.Identity);
+            if (state.Server != null && state.Registry.Find(Id) == null) directory = "等待主控上线";
+            frp = new(root, exe);
+            control = new(0, c => Receive(c, false)); desktop = new(0, c => Receive(c, true));
+            if (initial == null) Start();
         }
-        catch { bootLease?.Dispose(); lease.Dispose(); throw; }
-        if (state.Server != null && state.Registry.Find(Id) == null) directory = "等待主控上线";
-        frp = new(root, exe);
-        control = new(0, c => Receive(c, false)); desktop = new(0, c => Receive(c, true));
-        worker = Task.WhenAll(Task.Run(Loop), Task.Run(MonitorPeers));
+        catch { lease?.Dispose(); throw; }
     }
-    private void Save(LocalState next) { store.Save(next); state = next; }
-    // Switch only the state writer. Existing desktop relays and frpc keep running.
-    internal void ShareProfile(BootProfile profile)
+
+    internal void Start() => worker = Task.WhenAll(Task.Run(Loop), Task.Run(MonitorPeers));
+
+    // Before committing a switch, check the actual node and controller endpoints.
+    // Do not contact the directory until the new catalog is durable.
+    internal async Task VerifyStartup()
     {
-        lock (gate)
+        using var deadline = new CancellationTokenSource(10_000);
+        try
         {
-            if (bootLease != null) return;
-            var held = profile.Lock();
-            try
+            while (true)
             {
-                profile.Store.Save(state, verify: true);
-                store = profile.Store;
-                bootLease = held;
+                await frp.Update(state, Id, control.Port, desktop.Port, deadline.Token);
+                if (state.Registry.Blocked(Id) || frp.Online && (state.Registry.Owner != Id || frp.DirectoryActive) &&
+                    (!state.Settings.Publish || state.Registry.Find(Id) == null || frp.Published)) return;
+                await Task.Delay(250, deadline.Token);
             }
-            catch { held.Dispose(); throw; }
         }
-    }
-    internal void UseUserProfile(string directory)
-    {
-        lock (gate)
+        catch (OperationCanceledException)
         {
-            if (bootLease == null) return;
-            var user = new Storage(directory);
-            user.Save(state, verify: true);
-            store = user;
-            bootLease.Dispose();
-            bootLease = null;
+            throw new InvalidDataException(frp.Online && state.Registry.Owner == Id && !frp.DirectoryActive
+                ? "主控登记入口不可用，请检查是否已有主控在线。" : "服务器启动失败，已恢复之前的选择。");
         }
     }
+    private void Record(EventCode code, Severity level = Severity.Info, string? peer = null, int value = 0) =>
+        report?.Invoke(code, level, peer, value);
+    private void Save(LocalState next) { persist(next); state = next; }
     private async Task Loop()
     {
         while (!stopping.IsCancellationRequested)
@@ -103,11 +104,13 @@ internal sealed partial class Agent : IAgent
                 if (Volatile.Read(ref disposed) == 0 && s.Server != null && (frp.Online || s.Registry.Blocked(Id)))
                     await Synchronize(s);
                 lock (gate) RefreshMappings();
+                if (report != null) RecordChanges(View());
             }
             catch (Exception e)
             {
                 // A closing socket can report a reset instead of cancellation. Let DisposeAsync release the profile.
                 if (stopping.IsCancellationRequested) break;
+                Record(EventCode.ConnectionError, Severity.Error);
                 lock (gate) directory = e is InvalidDataException ? e.Message : "名单暂不可用，保留上次设备";
             }
             try { await Task.Delay(Current.Registry.Blocked(Id) ? 4000 : 950, stopping.Token); } catch (OperationCanceledException) { break; }
@@ -128,6 +131,19 @@ internal sealed partial class Agent : IAgent
         try
         {
             var endpoint = bootstrap ? FrpProcess.DirectoryName : FrpProcess.Node(owner);
+            // An enrolled, inactive profile may have been renamed while disconnected.
+            if (s.PendingRename != null && !bootstrap && !s.Registry.Blocked(Id))
+            {
+                var rename = await Peer(endpoint, owner, "registry", info with { Name = s.PendingRename, Op = "rename" }, stopping.Token);
+                lock (gate)
+                {
+                    if (state.Server != s.Server || state.PendingRename != s.PendingRename) return;
+                    if (rename.Ok && rename.Registry != null) ApplyRegistry(rename.Registry);
+                    Save(state with { PendingRename = null, Settings = state.Settings with { Name = state.Registry.Find(Id)?.Name ?? state.Settings.Name } });
+                    if (!rename.Ok) { directory = rename.Message; Record(EventCode.SyncLost, Severity.Warn); }
+                }
+                return;
+            }
             var reply = await Peer(endpoint, bootstrap ? null : owner, "registry", info, stopping.Token);
             if (!s.Registry.Blocked(Id) && (reply.NeedsTicket || reply.Challenge != null))
                 reply = await RecoverRegistration(s, endpoint, info, reply);
@@ -215,7 +231,7 @@ internal sealed partial class Agent : IAgent
         await transport.Serve(client, Convert.FromHexString(server.GroupKey), async (id, call, ssl) =>
         {
             var local = Current;
-            if (local.Server != server || local.Registry.Blocked(Id)) return;
+            if (worker == null || local.Server != server || local.Registry.Blocked(Id)) return;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token); timeout.CancelAfter(5000);
             if (isDesktop)
             {
@@ -272,7 +288,7 @@ internal sealed partial class Agent : IAgent
             return new(false, "同名设备已被移除，请先在主控解除。");
         var previous = roster.List.FirstOrDefault(x => x.Id != id && string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
         if (previous != null)
-            return existing != null || previous.Id == Id ? new(false, "机器名已被使用，请在设置中修改。")
+            return existing != null || previous.Id == Id ? new(false, DuplicateName)
                 : RequestRejoin(previous, id, request.Recovery);
         if (request.Recovery != null) return new(false, RejoinExpired);
         int port = existing?.Port ?? 0;
@@ -296,6 +312,14 @@ internal sealed partial class Agent : IAgent
             roster = roster with { Devices = [.. roster.List.Where(x => x.Id != id), device], Version = roster.Version + 1 }; ApplyRegistry(roster);
         }
         return request.Op == "sync" ? SyncRegistered(id, null) : new(Registry: roster);
+    }
+    internal static LocalState WithOwner(LocalState next, string id)
+    {
+        if (next.Registry.Owner == id) return next;
+        if (next.Registry.Owner.Length != 0 || next.Registry.Blocked(id))
+            throw new InvalidOperationException("此设备已有所属主控，无法新建主控。");
+        var me = new Device(id, next.Settings.Name, Allocate(next.Settings.Start, Reserved(next)));
+        return next with { Registry = new Registry(id, DateTime.UtcNow.Ticks, 1, [me], [], ManuallyCreated: true) };
     }
     private static int Allocate(int start, IEnumerable<int> used)
     {
@@ -351,6 +375,7 @@ internal sealed partial class Agent : IAgent
             {
                 var next = new DesktopMapping(this, id, port);
                 old?.Dispose(); mappings[id] = next; portErrors.Remove(id);
+                Record(EventCode.EntryRebuilt, Severity.Debug, id, port);
             }
             catch (SocketException)
             {
@@ -375,7 +400,7 @@ internal sealed partial class Agent : IAgent
     {
         lock (gate)
         {
-            if (state.Registry.Blocked(Id) || state.Registry.Find(id) == null || state.Registry.Blocked(id) || inbound && !state.Settings.Publish)
+            if (Volatile.Read(ref disposed) != 0 || state.Registry.Blocked(Id) || state.Registry.Find(id) == null || state.Registry.Blocked(id) || inbound && !state.Settings.Publish)
                 throw new InvalidOperationException("此设备未获准访问桌面。");
             var cts = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
             if (!sessions.TryGetValue(id, out var all)) sessions[id] = all = [];
@@ -389,7 +414,7 @@ internal sealed partial class Agent : IAgent
         lock (gate)
         {
             inboundSessions.Remove(session);
-            desktopRelays.Remove(session);
+            if (desktopRelays.Remove(session)) Record(EventCode.DesktopEnd, peer: id);
             if (sessions.TryGetValue(id, out var set)) { set.Remove(session); if (set.Count == 0) sessions.Remove(id); }
             session.Dispose();
         }
@@ -403,7 +428,7 @@ internal sealed partial class Agent : IAgent
         {
             using var target = new TcpClient(AddressFamily.InterNetwork);
             try { await target.ConnectAsync(IPAddress.Loopback, Current.Settings.Target, deadline); }
-            catch (SocketException) { await Frames.Write(ssl, new Response(false, "对端 RDP 未监听，请检查远程桌面设置和实际 RDP 端口。"), deadline); return; }
+            catch (SocketException) { Record(EventCode.RdpUnavailable, Severity.Error, id); await Frames.Write(ssl, new Response(false, "对端 RDP 未监听，请检查远程桌面设置和实际 RDP 端口。"), deadline); return; }
             await Frames.Write(ssl, new Response(), deadline);
             DesktopConnected(id, session);
             await Transport.Relay(ssl, target.GetStream(), session.Token);
@@ -430,6 +455,13 @@ internal sealed partial class Agent : IAgent
         }
         catch (Exception e) when (!established && !session.IsCancellationRequested)
         {
+            Record(e switch
+            {
+                OperationCanceledException => EventCode.DesktopTimeout,
+                System.Security.Authentication.AuthenticationException => EventCode.DesktopAuth,
+                InvalidDataException when e.Message.StartsWith("对端 RDP 未监听") => EventCode.RdpUnavailable,
+                _ => EventCode.DesktopFailed
+            }, Severity.Error, id);
             lock (gate) if (attempt == mapping.Attempt) mapping.Failure = e switch
             {
                 InvalidDataException => e.Message,
@@ -470,6 +502,8 @@ internal sealed partial class Agent : IAgent
                 ? "设备名单同步中断，正在重试" : directory;
             return new(Id, state.Settings, state.Server is { } s ? s with { Token = "" } : null, frp.Status, sync, roster.Owner == Id, roster.Blocked(Id), rows, removed, roster.Owner)
             {
+                Connections = sessions.SelectMany(p => p.Value.Where(t => desktopRelays.Contains(t) && !t.IsCancellationRequested)
+                    .Select(t => (inboundSessions.Contains(t) ? "in" : "out") + "|" + p.Key)).Order().ToArray(),
                 Assisting = helping.Count == 0 ? [] : rows.Where(d => helping.GetValueOrDefault(d.Id)).Select(d => d.Name).ToArray()
             };
         }
@@ -576,13 +610,7 @@ internal sealed partial class Agent : IAgent
             {
                 next = state with { Settings = cfg, Server = server };
                 if (newGroup) next = next with { Registry = new(), Mappings = new(), RemovedNames = null, Tickets = null, RetiredIds = null };
-                if (createOwner)
-                {
-                    if (next.Registry.Owner.Length != 0 || next.Registry.Blocked(Id))
-                        throw new InvalidOperationException("此设备已有所属主控，无法新建主控。");
-                    var me = new Device(Id, cfg.Name, Allocate(cfg.Start, Reserved(next)));
-                    next = next with { Registry = new Registry(Id, DateTime.UtcNow.Ticks, 1, [me], [], ManuallyCreated: true) };
-                }
+                if (createOwner) next = WithOwner(next, Id);
             }
             if (changed || createOwner)
             {
@@ -669,16 +697,16 @@ internal sealed partial class Agent : IAgent
         using var grace = new CancellationTokenSource(650);
         try
         {
-            await Parallel.ForEachAsync(Current.Registry.List.Where(x => x.Id != Id), new ParallelOptions { CancellationToken = grace.Token, MaxDegreeOfParallelism = 8 }, async (peer, ct) =>
+            if (worker != null) await Parallel.ForEachAsync(Current.Registry.List.Where(x => x.Id != Id), new ParallelOptions { CancellationToken = grace.Token, MaxDegreeOfParallelism = 8 }, async (peer, ct) =>
             {
                 try { await Peer(FrpProcess.Node(peer.Id), peer.Id, "goodbye", null, ct); } catch (Exception) { }
             });
         }
         catch (OperationCanceledException) { }
-        stopping.Cancel(); try { await worker; } catch (OperationCanceledException) { }
+        stopping.Cancel(); try { if (worker != null) await worker; } catch (OperationCanceledException) { }
         await admin.WaitAsync();
         lock (gate) { foreach (var s in mappings.Values) s.Dispose(); mappings.Clear(); }
-        control.Dispose(); desktop.Dispose(); frp.Dispose(); transport.Dispose(); bootLease?.Dispose(); lease.Dispose();
+        control.Dispose(); desktop.Dispose(); frp.Dispose(); transport.Dispose(); lease?.Dispose();
     }
 }
 

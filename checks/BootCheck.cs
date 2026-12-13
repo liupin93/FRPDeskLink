@@ -109,7 +109,11 @@ internal static partial class Checks
             key.SetValue("FRPDeskLink", "old --tray");
             var desktop = new DesktopRuntime(data, exe, startup, scheduler);
             var settings = new Settings("MASTER", 28421, targetPort, true);
-            Must(desktop.LegacyLogin && !desktop.Autostart && (await desktop.Agent.Execute(new("settings", Settings: settings, Server: server, MakeOwner: true))).Ok,
+            var probe = Guid.NewGuid();
+            Must((await desktop.Agent.Execute(new("probe", Server: server, ProbeId: probe))).Ok, "boot server login");
+            var profile = (await desktop.Agent.Execute(new("save-profile", Alias: "Office", Settings: settings, Server: server, MakeOwner: true, ProbeId: probe))).ProfileId;
+            Must((await desktop.Agent.Execute(new("probe", ProfileId: profile, ProbeId: probe))).Ok, "test saved boot profile");
+            Must(desktop.LegacyLogin && !desktop.Autostart && (await desktop.Agent.Execute(new("activate", ProfileId: profile, ProbeId: probe, ExpectedActive: Guid.Empty))).Ok,
                 "legacy login alone does not silently enroll in boot startup");
             string ownerId = desktop.Agent.Id;
             scheduler.Reject = true;
@@ -125,7 +129,7 @@ internal static partial class Checks
                 fetcher: new UpdateFeed(clientHttp).FetchForPeer);
             Must((await peer.Execute(new("settings", Settings: new("CLIENT", 28422, targetPort, true), Server: server))).Ok, "enroll member after switching data writer");
             bool Online() => peer.View().Devices.Any(x => x.Id == ownerId && x.Live && x.Desktop == "已发布");
-            await Wait("roster written after enable", () => Online() && boot.Store.Load().Registry.Find(peer.Id) != null);
+            await Wait("roster written after enable", () => Online() && boot.Store.LoadCatalog().Find(profile)!.State.Registry.Find(peer.Id) != null);
             await desktop.DisposeAsync();
             await Wait("normal quit goes offline", () => !Online());
             bool staysStopped = false;
@@ -137,6 +141,8 @@ internal static partial class Checks
             File.WriteAllBytes(keyPath, originalKey);
             File.WriteAllText(Path.Combine(boot.Root, "managed.json.bak"), server.Token);
             var processInfo = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root };
+            if (string.Equals(Path.GetFileNameWithoutExtension(processInfo.FileName), "dotnet", StringComparison.OrdinalIgnoreCase))
+                processInfo.ArgumentList.Add(typeof(Checks).Assembly.Location);
             foreach (string arg in new[] { workspace, data, "worker" }) processInfo.ArgumentList.Add(arg);
             worker = Process.Start(processInfo)!;
             await Wait("separate background process online before any tray", Online);
@@ -152,13 +158,15 @@ internal static partial class Checks
             var first = new DesktopRuntime(data, exe, startup, scheduler, attach: true);
             Must(!Directory.EnumerateFiles(data, "*.json*", SearchOption.AllDirectories).Any(), "tray attach cleans idle user-profile JSON");
             Must(first.Agent is BackgroundClient && first.Agent.Id == ownerId && first.Agent.View().Owner && first.Agent.View().Server!.Token == "", "tray attaches to existing owner and receives no server secret");
+            var history = await first.Agent.Execute(new("logs", ProfileId: profile, Logs: new(DateTime.Today.AddDays(-1), DateTime.Today)));
+            Must(history.LogPage!.Entries.Count(x => x.Code == EventCode.Enabled) >= 2, "tray and background share encrypted history");
             await CheckData(connection, "established session survives tray login");
             await TestUpdateBridge(first.Agent, peer, root, ct.Token);
             await CheckData(connection, "two-way update relay preserves an established desktop session");
             var second = new DesktopRuntime(data, exe, startup, scheduler, attach: true);
-            Must(second.Agent is BackgroundClient && (await second.Agent.TestDesktop(peer.Id)).Ok, "second login uses the same background agent, desktop test via IPC");
+            Must(second.Agent is BackgroundClient && (await second.Agent.Execute(new("test", peer.Id, ProfileId: profile))).Ok, "second login uses the same background agent, desktop test via IPC");
             await CheckData(connection, "session survives reconnect to worker");
-            Must((await second.Agent.Execute(new("settings", Settings: settings with { Start = 28481 }, Server: server with { Token = "" }))).Ok, "tray updates live settings via IPC");
+            Must((await second.Agent.Execute(new("save-profile", ProfileId: profile, Alias: "Office", Settings: settings with { Start = 28481 }, Server: server with { Token = "" }))).Ok, "tray updates live settings via IPC");
             scheduler.Reject = true;
             try { await second.ClearDataAndStop(); throw new Exception("expected canceled removal"); }
             catch (InvalidOperationException e) when (e.Message == "synthetic cancellation") { }
@@ -169,7 +177,7 @@ internal static partial class Checks
             await CheckData(connection, "disabling startup retains current connection");
             await second.DisposeAsync();
             await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            var restored = new Storage(data).Load();
+            var restored = new Storage(data).LoadCatalog().Find(profile)!.State;
             Must(worker.ExitCode == 0 && !boot.Exists && restored.Settings.Start == 28481 && restored.Registry.Owner == ownerId &&
                 restored.Registry.Find(peer.Id) != null, "explicit exit stops worker and restores newest user profile");
             return 0;

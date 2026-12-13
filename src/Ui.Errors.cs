@@ -9,7 +9,7 @@ namespace DeskLink;
 // Existing agents and peers continue to use their original messages on the wire.
 internal enum ClientError
 {
-    Integer, Reenter, PeerPrivate, DuplicateSetting, InvalidServerPort, TokenFileMissing,
+    Integer, DuplicateSetting, InvalidServerPort, TokenFileMissing,
     InvalidConfig, AccessDenied, FileMissing, FileBusy, DiskFull, FileIO, NetworkFailure,
     Timeout, Canceled, ProtectedData, InvalidData, ClipboardBusy
 }

@@ -18,13 +18,32 @@ Each Windows user has their own preference in `%LOCALAPPDATA%\FRPDeskLink\ui-lan
 
 Select **About** in the sidebar to see the installed version, developer and email address. Select the copy icon beside the email address to copy it. The GitHub, Gitee and Apache License 2.0 links open in your default browser. Visiting **About** and returning to **Settings** preserves unsaved fields. Use the version button at the bottom left to check for updates.
 
+## Manage servers
+
+New installations start on **Servers**. A configured older installation is automatically converted into one active card named **Default server**. This default name follows the display language. Custom names stay as entered. The conversion retains the identity, role, roster, removals, ports, mappings and recovery information. Automatic updates keep the previous data format until startup succeeds. After migration, avoid editing the data with an older app. An active server opens on **Devices** at launch.
+
+- **Add server** creates a separate identity, roster and history. Newly saved cards start disabled. Each server can have a different role for this PC. Renaming a card leaves connections open.
+- **Manage** edits the existing group. To migrate it, update its connection settings on each PC. Enter the token again if you change the address or port. Credentials stay local. After a token change, members renew recovery credentials when they authenticate.
+- **Test connection** uses a temporary frpc login with the chosen transport, TLS and authentication settings. It times out after 10 seconds and can be cancelled. It does not register devices, publish a desktop or open mapping ports. Check the controller and RDP separately.
+- **Enable** runs one server at a time. Switching tests the target before listing affected desktop sessions and update transfers. Save your work before confirming. If startup fails, the previous server restarts. Reconnect any interrupted desktop sessions manually. Clients wait when their controller is offline. Finish or cancel an update before switching.
+- **Devices → Manage server** opens the same tools as **Servers → Manage → Manage devices**. Disabled profiles show a saved roster. Enable the server before changing it. Port changes and device actions take effect separately from the settings form. Deleting a disabled card removes its local identity, roster and logs. Deleting a controller can lose the group's registrations.
+- **Start at boot** restores the last enabled server. Choosing **Disable** leaves all servers off across restarts. Exiting preserves the selection. Minimizing keeps the connection running.
+
+## View connection logs
+
+Open **Logs** between **Settings** and **About**. By default the page follows the active server. A manual selection keeps the chosen history visible even for a disabled server. Select **Follow active** to resume following. Filter by severity, search text and date (today, last 7 or 30 days, all dates or a custom range). Turn off auto-scroll to read older entries. Select one or more rows to copy. Device references use the first eight characters of the ID. Adjacent identical failures show a count. Recovery events show when connectivity returned.
+
+The worker and tray share `%LOCALAPPDATA%\FRPDeskLink\Logs\<server ID>\yyyy-MM-dd.log`. Each record is encrypted with a server-specific key protected with the configuration by Windows DPAPI. Use the app to read logs. Tokens, server addresses, raw configuration and raw frpc output are excluded.
+
+Use **Settings** to open the folder or keep 1–99 days including today (default 30). Expired records are removed on startup, when the date changes and after a retention change. **Clear logs** deletes all dates for the selected server even when filters are active. **Settings → Clear all logs** affects every server. Both actions require confirmation and keep connections running.
+
 ## Connect two PCs
 
 You need a working FRP server (frps) and two trusted PCs. In this example, A manages the group and you want to access B's desktop from A.
 
 1. Extract the entire ZIP to a permanent folder on each PC. Run `FRPDeskLink.exe` as your usual Windows user. Keep `frpc.exe` next to it. The .NET desktop runtime is included.
-2. On A, open **Settings**. Enter the server address, server port, authentication token and a unique device name. Alternatively, choose **Import FRP config**. If you need a template, download the [example configuration](../examples/frpc.toml) from the repository and replace the placeholders in a local copy. Select **Use this PC as the controller** and click **Save settings**.
-3. On B, use the same server and authentication settings and a different device name. Leave the controller option unchecked. Select **Share this desktop with the group** and save. Windows on B must support Remote Desktop hosting and have it enabled. Check **Windows Remote Desktop** and the listening port in Settings. FRPDeskLink leaves Windows firewall rules and Remote Desktop settings unchanged.
+2. On A, open **Servers → Add server**. Enter a local label, server address, port and authentication token. Enter a unique device name under **This PC**. Alternatively, choose **Import FRP config**. If you need a template, download the [example configuration](../examples/frpc.toml) from the repository and replace the placeholders in a local copy. Select **Use this PC as the controller** and click **Save settings**, then **Enable** on the card.
+3. On B, use the same server and authentication settings and a different device name. Leave the controller option unchecked. Select **Share this desktop with the group**, save and enable the card. Windows on B must support Remote Desktop hosting and have it enabled. Check **Windows Remote Desktop** and the listening port under **This PC**. FRPDeskLink leaves Windows firewall rules and Remote Desktop settings unchanged.
 4. On A, open **Devices**, find B and click **Connect**. You can also select B and use **Copy address** in the Windows Remote Desktop client (`mstsc`). Verify the certificate and sign in with an account authorized on **B**. FRPDeskLink does not store Windows passwords.
 
 The controller can also share its desktop with registered PCs. **Online · Shared** means that the PC recently responded and published its FRP endpoint. **Connect** also checks for a Remote Desktop response. A successful desktop connection clears an earlier tunnel error, including when connecting directly with mstsc. A port conflict clears once the local listener can bind.
@@ -112,18 +131,20 @@ If B has port 7002, run mstsc **on A** with `127.0.0.1:7002` to reach B. The loo
 STCP uses the existing FRP connection. You do not need to expose the desktop ports on the public server.
 
 - **Starting port** defaults to 7001. Initial allocation skips assigned and reserved ports. A stable device identity keeps the port across restarts and renames.
-- To change how others reach this PC, use **Edit port** on the first row. The controller checks the requested port and preserves the previous assignment on a conflict.
+- To change how others reach this PC, use **Edit port** in the first row of **Manage devices**. The controller checks the requested port and preserves the previous assignment on a conflict.
 - To change another PC's assignment, select it on the controller, enter an **Access port** and click **Save port**. The controller checks the group and its own local listeners. Only the target restarts frpc. Sessions involving that PC may briefly disconnect. The controller shows a pending change until the target confirms it.
 - For an offline target, the latest assignment on the controller takes effect when the target reconnects, even if its old port is free.
-- If another program is using the local port, free it and wait for a retry, or choose **Resolve** and set a free **Local port**. On the controller, select **Change the mapping on this PC only** first. A local override takes precedence over future group assignments. The previous mapping is kept if a new local port cannot bind. Existing local overrides from older versions are preserved.
+- If another program is using the local port, free it and wait for a retry, or choose **Manage server** and set a free **Local port**. On the controller, select **Change the mapping on this PC only** first. A local override takes precedence over future group assignments. The previous mapping is kept if a new local port cannot bind. Existing local overrides from older versions are preserved.
 
 For example, A is connected to B when A changes C's port from 7003 to 7004. Only C restarts frpc. A's session with B can continue. Once the update reaches A, use `127.0.0.1:7004` for C unless A has a local override. Always use the **Address** shown on the connecting PC.
 
 ## Tray and exit
 
-Minimize or close the window to keep connections running in the tray. Hover over the monitor icon to see this PC’s name, role, connection status and the number of other PCs online. Click or right-click to open the panel. The gear in the upper right opens **Settings**. Use the bottom row to open FRPDeskLink or select **Exit**. Double-click the tray icon to open the main window directly. Press Esc or click outside to dismiss the panel.
+Minimize or close the window to keep connections running in the tray. Hover over the monitor icon to see the server, this PC’s name, role, connection status and the number of other PCs online. Click or right-click to open the panel. The gear in the upper right opens **Settings**. Use the bottom row to open FRPDeskLink or select **Exit**. Double-click the tray icon to open the main window directly. Press Esc or click outside to dismiss the panel.
 
-The dot on the icon matches the status text in the panel. Green means connected, blue means connecting and gray means setup is pending. For amber or red, open the panel for details. For example, if a registered client is still connected to FRP but cannot reach the controller, the panel shows **Controller unavailable** and explains that the app is retrying.
+The panel shows the server and PC names on separate lines. Hover over a shortened name to read it in full. If no server is configured, the panel prompts you to add one. If all servers are disabled, it prompts you to enable one. In both cases the online count is hidden.
+
+The active server card and the tray show the same status. Green means connected, blue means connecting and gray means no active server. For amber or red, open the panel or hover over the status on the card for details. For example, if a registered client is still connected to FRP but cannot reach the controller, the panel shows **Controller unavailable** and explains that the app is retrying.
 
 The count excludes this PC. When the controller is unavailable, the panel still counts other PCs it can reach. **Unknown** means the app cannot confirm the count. **0** means it has confirmed that no other PCs are online.
 
@@ -133,9 +154,9 @@ Selecting **Exit** releases local listeners, disconnects active sessions and sto
 
 Only share the FRP server token with trusted users. Desktop sharing starts off. Each device uses a local certificate to prove its identity. Registration and desktop traffic use STCP without a separate dashboard account.
 
-On the controller, select the PC in **Devices** and choose **Remove**. Devices close related sessions and release mappings as they receive the update. Offline devices can keep cached permissions until they synchronize.
+On the controller, select the PC in **Manage devices** and choose **Remove**. Devices close related sessions and release mappings as they receive the update. Offline devices can keep cached permissions until they synchronize.
 
-1. On the controller, open **Settings → Removed devices**. Click **Allow** at the end of the relevant row. Repeat for other rows as needed. To identify an older unnamed record, compare its first 12 characters with **Settings → Device ID** on that PC.
+1. On the controller, open **Servers → Manage → Manage devices → Removed devices**. Click **Allow** at the end of the relevant row. Repeat for other rows as needed. To identify an older unnamed record, compare its first 12 characters with **Servers → Manage → This PC → Device ID** on that PC.
 2. Keep the controller online. A running client registers again automatically. An offline client rejoins when it next connects. It keeps its identity and requests its previous port if available. Check the new assignment in **Devices**. While removed, the client only checks for readmission through the private registration channel.
 
 ### Register a client again after clearing its data
@@ -143,7 +164,7 @@ On the controller, select the PC in **Devices** and choose **Remove**. Devices c
 Keep your local data during routine upgrades. If you cleared a client, keep the controller's data and enter the original server settings, credentials and device name on the client. Leave the controller option off. Turn desktop sharing back on if needed.
 
 - After both PCs have synced on version 1.6.1 or later, the controller stores a recovery key protected by the client's Windows installation. If the previous device is offline and the same Windows installation proves its identity, the new client automatically keeps the latest port assigned by the controller. Updated peers retain their own local port overrides.
-- If you cleared the data before that sync or reinstalled Windows, select **Review ID** in the original row on the controller. Compare the first 12 characters with **Settings → Device ID** on the client. Approve only if you recognize the PC and the ID matches. The previous ID then becomes invalid. You can skip removal. If you already removed the device, select **Allow** first.
+- If you cleared the data before that sync or reinstalled Windows, select **Review ID** in the original row on the controller. Compare the first 12 characters with **Servers → Manage → This PC → Device ID** on the client. Approve only if you recognize the PC and the ID matches. The previous ID then becomes invalid. You can skip removal. If you already removed the device, select **Allow** first.
 - An active device cannot be replaced. After a sudden disconnect or controller restart, allow about 12 seconds for the status check. Give a different computer its own name.
 
 ## Import, data protection and reset
@@ -156,7 +177,7 @@ From 1.7.0, a local in-memory pipe supplies the runtime configuration only to th
 
 After disabling boot startup, the app transfers the latest state back to user-scope protection when the worker stops or on the next manual launch. Keep the subfolder intact until the transfer completes. To return to an earlier, independently managed FRP setup, turn off startup, save and exit. The app leaves unrelated frpc and frps processes alone.
 
-To reset this PC, select **Clear local data and exit…**, review the warning and choose **Clear and exit**. This removes the startup entries, disconnects sessions, clears saved server credentials, identity, device list, language preference, port records and backups, then exits. Declining administrator approval leaves the task and data in place. Unrelated user files remain. The next launch starts with a fresh setup.
+To reset this PC, select **Clear local data and exit…**, review the warning and choose **Clear and exit**. This removes the startup entries, disconnects sessions, clears saved server credentials, identity, device list, language preference, port records, logs and backups, then exits. Declining administrator approval leaves the task and data in place. Unrelated user files remain. The next launch starts with a fresh setup.
 
 **Clearing the controller also deletes its registration list and removal history.** Other PCs may need to register again. To restore one removed device, use **Allow** and keep both profiles.
 
@@ -167,5 +188,5 @@ To reset this PC, select **Clear local data and exit…**, review the warning an
 | FRP is connected but the controller is unavailable | Confirm the controller is online, the server and credentials match and the device has permission to join. Keep only one controller. |
 | Online · Private | Enable desktop sharing on the target and save. Check Windows Remote Desktop there. |
 | Shared but unable to connect | Check the target's RDP listener and network. If Windows asks for credentials, check the account and its sign-in permissions on the target. |
-| Port in use | Choose **Resolve** on the connecting PC, set a free local port and copy the updated address. |
+| Port in use | Choose **Manage server** on the connecting PC, set a free local port and copy the updated address. |
 | Offline until sign-in | Check the boot task, network availability before sign-in and the last task result. |

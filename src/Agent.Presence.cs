@@ -56,6 +56,7 @@ internal sealed partial class Agent
         {
             session.Token.ThrowIfCancellationRequested();
             desktopRelays.Add(session);
+            Record(inboundSessions.Contains(session) ? EventCode.DesktopIn : EventCode.DesktopOut, peer: id);
             Contact(id);
         }
     }

@@ -27,10 +27,19 @@ public partial class MainWindow : Window
         updateFeed = updates;
         this.runtime = runtime; agent = runtime.Agent; data = agent.View();
         InitializeComponent();
+        SetCalendarLanguage();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Escape) return;
+            if (probing != Guid.Empty) CancelProbeClick(this, e);
+            else if (Managing && !busy) CloseManager();
+            else return;
+            e.Handled = true;
+        };
         LanguagePicker.SelectedIndex = (int)Ui.Choice;
         TrayPanel = new TrayPanel();
         tray = new Forms.NotifyIcon();
-        RefreshTray();
+        RefreshTray(ConnectionStatus.From(data));
         tray.Visible = true;
         tray.MouseClick += (_, e) =>
         {
@@ -41,7 +50,7 @@ public partial class MainWindow : Window
             }
         };
         tray.MouseDoubleClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left && !exiting) Restore(); };
-        TrayPanel.OpenManagement.Click += (_, _) => { Restore(); Navigate(DevicesPage); };
+        TrayPanel.OpenManagement.Click += (_, _) => { Restore(); Navigate(data.Server == null ? ServersPage : DevicesPage); };
         TrayPanel.OpenSettings.Click += (_, _) => { Restore(); Navigate(SettingsPage); };
         TrayPanel.QuitApp.Click += async (_, _) => await Exit();
         clock.Tick += async (_, _) =>
@@ -94,9 +103,9 @@ public partial class MainWindow : Window
         finally { DestroyIcon(handle); }
     }
 
-    private void RefreshTray()
+    private void RefreshTray(ConnectionStatus connection)
     {
-        var status = TrayStatus.From(data);
+        var status = TrayStatus.From(data, connection);
         if (TrayPanel.DataContext is TrayStatus previous && previous == status) return;
         var color = status.Accent.Color;
         if (!trayIcons.TryGetValue(color, out var icon)) trayIcons[color] = icon = IconForTray(color);
@@ -108,9 +117,10 @@ public partial class MainWindow : Window
     internal void Start(bool awaitingUpdate = false)
     {
         Refresh(true); clock.Start();
-        Navigate(data.Server == null ? SettingsPage : DevicesPage);
+        Navigate(data.Server == null ? ServersPage : DevicesPage);
         if (runtime.LegacyWorker) ShowNotice(Ui.L("LegacyWorker"), true);
         if (!awaitingUpdate) StartUpdates();
+        else Shell.IsEnabled = false;
     }
     internal void Restore() { TrayPanel.Hide(); Show(); WindowState = WindowState.Normal; Activate(); }
     private void OnClosing(object? sender, CancelEventArgs e) { if (exiting) return; e.Cancel = true; Hide(); }
@@ -150,7 +160,7 @@ public partial class MainWindow : Window
     private void DataSectionCollapsed(object sender, RoutedEventArgs e) => ResetClear();
     private void RequestClearClick(object sender, RoutedEventArgs e)
     {
-        ClearOwnerWarning.Visibility = agent.View().Owner ? Visibility.Visible : Visibility.Collapsed;
+        ClearOwnerWarning.Visibility = agent.View().Profiles.Any(x => x.Owner) ? Visibility.Visible : Visibility.Collapsed;
         RequestClear.Visibility = Visibility.Collapsed;
         ClearPanel.Visibility = Visibility.Visible;
         CancelClear.Focus();
@@ -161,28 +171,30 @@ public partial class MainWindow : Window
     private async void QuitClick(object sender, RoutedEventArgs e) => await Exit();
     private void Refresh(bool force = false)
     {
-        var next = agent.View(); bool roleChanged = data.Owner != next.Owner;
-        bool changed = force || roleChanged || !data.Devices.SequenceEqual(next.Devices) ||
-            (next.WaitingForRegistration || next.Removed) && data.Directory != next.Directory;
-        if (force || data.Owner != next.Owner || !data.RemovedDevices.SequenceEqual(next.RemovedDevices))
-        {
-            RemovedSection.Visibility = next.Owner ? Visibility.Visible : Visibility.Collapsed;
-            RemovedList.ItemsSource = next.RemovedDevices;
-            RemovedList.Visibility = next.RemovedDevices.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            RemovedHelp.Text = next.RemovedDevices.Length == 0 ? Ui.L("NoRemoved") : Ui.L("RemovedHelp", next.RemovedDevices.Length);
-        }
-        if (changed || data.OwnerId != next.OwnerId || data.Removed != next.Removed) ShowRole(next);
-        data = next; LocalName.Text = data.Settings.Name; Network.Text = Ui.Message(data.Network); SyncState.Text = Ui.Message(data.Directory);
-        RefreshTray();
+        var next = agent.View();
+        bool changed = force || data.ActiveId != next.ActiveId || !data.Devices.SequenceEqual(next.Devices);
+        data = next;
+        LocalName.Text = data.Settings.Name;
+        string prefix = data.Alias.Length == 0 ? "" : data.Alias + " · ";
+        var connection = ConnectionStatus.From(data);
+        Network.Text = data.Server == null ? connection.Label : prefix + Ui.Message(data.Network);
+        SyncState.Text = data.Server == null ? connection.Detail : prefix + Ui.Message(data.Directory);
+        RefreshTray(connection);
+        EmptyDevices.Content = Ui.L(data.Profiles.Length == 0 ? "AddServer" : "GoServers");
         if (changed)
         {
-            string? id = selected?.Id; var previous = selected; switching = true;
+            string? id = (Devices.SelectedItem as DeviceRow)?.Id;
+            switching = true;
             Devices.ItemsSource = data.Devices;
-            selected = data.Devices.FirstOrDefault(r => r.Id == id) ?? data.Devices.FirstOrDefault(); Devices.SelectedItem = selected; switching = false;
-            if (previous?.Id != selected?.Id || roleChanged) LocalMappingOnly.IsChecked = false;
-            bool reset = previous?.Id != selected?.Id || previous?.LocalPort != selected?.LocalPort || previous?.Port != selected?.Port || roleChanged;
-            Detail(reset || force);
+            Devices.SelectedItem = data.Devices.FirstOrDefault(r => r.Id == id) ?? data.Devices.FirstOrDefault();
+            switching = false;
+            EmptyDevices.Visibility = data.Server == null ? Visibility.Visible : Visibility.Collapsed;
+            ManageActive.IsEnabled = data.Server != null;
+            ShowDevice();
         }
+        RefreshCards(connection);
+        if (Managing && editingId != Guid.Empty && editingId == data.ActiveId) RefreshManaged(data, force);
+        RefreshLogs(force);
     }
     private void ShowRole(Snapshot view)
     {
@@ -197,36 +209,39 @@ public partial class MainWindow : Window
     }
     private void Navigate(FrameworkElement page)
     {
+        if (Managing) return;
         void SelectPage(FrameworkElement content, Button button)
         {
             bool selected = page == content;
             content.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
-            button.Background = selected ? Brushes.LightBlue : Brushes.Transparent;
+            button.Background = selected ? System.Windows.Media.Brushes.LightBlue : Brushes.Transparent;
         }
+        SelectPage(ServersPage, ServersNav);
+        SelectPage(LogsPage, LogsNav);
         SelectPage(DevicesPage, DevicesNav);
         SelectPage(SettingsPage, SettingsNav);
         SelectPage(AboutPage, AboutNav);
         ResetClear();
         if (AssistPanel.Visibility != Visibility.Visible && download == null) ShowNotice("");
-        // A round trip through About must not reload the form or lose an imported template.
-        if (page == AboutPage) return;
-        if (page == DevicesPage)
-        {
-            editingSettings = false;
-            Refresh(true);
-            return;
-        }
-        if (editingSettings) return;
+        if (page == LogsPage) RefreshLogs(true);
+        if (page != SettingsPage || editingSettings) return;
         editingSettings = true;
-        MakeOwner.IsChecked = false;
-        ShowRole(data);
-        baseline = data.Server; LoadServer(baseline); MachineName.Text = data.Settings.Name; IdentityText.Text = data.Id; StartPort.Text = data.Settings.Start.ToString(); Target.Text = data.Settings.Target.ToString();
-        Publish.IsChecked = data.Settings.Publish; Auto.IsChecked = runtime.Autostart; DataPath.Text = runtime.DataDirectory;
+        Days.Text = data.Retention.ToString();
+        LogsPath.Text = Path.Combine(runtime.DataDirectory, "Logs");
+        Auto.IsChecked = runtime.Autostart;
+        DataPath.Text = runtime.DataDirectory;
         disableLegacy = false;
         UpdateSettingsText();
     }
     private void ShowNotice(string text, bool error = false)
     {
+        if (Managing)
+        {
+            DialogNote.Foreground = error ? Brushes.SaddleBrown : Brushes.DarkGreen;
+            DialogNote.Text = text;
+            return;
+        }
+        pendingOffer = null;
         AssistPanel.Visibility = Visibility.Collapsed;
         Notice.Foreground = error ? Brushes.SaddleBrown : Brushes.DarkGreen;
         Notice.Text = text;
@@ -238,21 +253,24 @@ public partial class MainWindow : Window
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             LanguagePicker.SelectedIndex = (int)Ui.Choice;
-            ShowNotice(Ui.L("LanguageFailed"), error: true);
+            if (pendingOffer != null) Notice.Text = Ui.L("LanguageFailed");
+            else ShowNotice(Ui.L("LanguageFailed"), error: true);
             return;
         }
         // Do not reload the form, submit a settings command or reconnect the agent.
+        SetCalendarLanguage();
         UpdateSettingsText();
         RenderUpdate();
         Refresh(true);
         Devices.Items.Refresh();
         RemovedList.Items.Refresh();
-        ShowNotice(Ui.L("LanguageSaved"));
+        if (pendingOffer != null) RenderOffer(pendingOffer);
+        else ShowNotice(Ui.L("LanguageSaved"));
     }
     private void UpdateSettingsText()
     {
         UpdateAutoHelp();
-        TokenHint.Text = data.Server != null ? Ui.L("KeepToken") : Ui.L("EnterToken");
+        TokenHint.Text = editingId != Guid.Empty ? Ui.L("KeepToken") : Ui.L("EnterToken");
         var activePort = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp", "PortNumber", 3389);
         var deny = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Terminal Server", "fDenyTSConnections", null);
         var edition = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID", "") as string;
@@ -277,6 +295,11 @@ public partial class MainWindow : Window
     {
         Host.Text = s?.Host ?? ""; ServerPort.Text = (s?.Port ?? 7000).ToString(); Token.Password = s?.Token ?? "";
         Tls.IsChecked = s?.Tls ?? true; Protocol.SelectedItem = Protocol.Items.Cast<ComboBoxItem>().First(x => (string)x.Content == (s?.Protocol ?? "tcp"));
+        Sni.Text = s?.TlsName ?? "";
+        Mux.IsChecked = s?.TcpMux ?? true;
+        TlsFirst.IsChecked = s?.DisableCustomTlsFirstByte ?? true;
+        Heart.IsChecked = s?.Scopes?.Contains("HeartBeats") == true;
+        Work.IsChecked = s?.Scopes?.Contains("NewWorkConns") == true;
     }
     private void SettingsClick(object sender, RoutedEventArgs e) => Navigate(SettingsPage);
     private void AboutClick(object sender, RoutedEventArgs e) => Navigate(AboutPage);
@@ -285,13 +308,25 @@ public partial class MainWindow : Window
         if (sender is not Button { DataContext: RemovedDevice device }) return;
         await Run(async () =>
         {
-            Check(await Task.Run(() => agent.Execute(new Command("readmit", device.Id))));
+            await Send(new("readmit", device.Id, ProfileId: editingId));
             Refresh();
             ShowNotice(Ui.L("Allowed", device.DisplayName, device.ShortId));
         });
     }
     private void DevicesClick(object sender, RoutedEventArgs e) => Navigate(DevicesPage);
-    private void SelectionChanged(object sender, SelectionChangedEventArgs e) { if (switching) return; selected = Devices.SelectedItem as DeviceRow; LocalMappingOnly.IsChecked = false; Detail(true); }
+    private void SelectionChanged(object sender, SelectionChangedEventArgs e) { if (!switching) ShowDevice(); }
+    private void ShowDevice()
+    {
+        var row = Devices.SelectedItem as DeviceRow;
+        DetailPanel.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
+        if (row == null) return;
+        DeviceTitle.Text = row.Name + "  ·  " + row.Connection;
+        DeviceAddress.Text = row.Address + "   " + row.AddressHint;
+        Copy.IsEnabled = row.LocalPort > 0 && !row.PortConflict;
+        OpenDesktop.IsEnabled = row.CanOpen;
+        OpenDesktop.Visibility = row.Self ? Visibility.Collapsed : Visibility.Visible;
+        OpenDesktop.DataContext = row;
+    }
     private bool EditingPublishedPort => selected?.Self == true || (data.Owner && LocalMappingOnly.IsChecked != true);
     private void MappingModeChanged(object sender, RoutedEventArgs e) => Detail(true);
     private void Detail(bool reset)
@@ -303,13 +338,12 @@ public partial class MainWindow : Window
         int currentPort = EditingPublishedPort ? selected.Port : selected.LocalPort;
         if (reset) EditPort.Text = currentPort == 0 ? "" : currentPort.ToString();
         EditPort.IsEnabled = selected.Port > 0 && !data.Removed;
-        Copy.Visibility = selected.Self || selected.Port == 0 ? Visibility.Collapsed : Visibility.Visible;
         Remove.Visibility = !selected.Self && data.Owner ? Visibility.Visible : Visibility.Collapsed;
         PortChanged(this, null);
     }
     private void PortChanged(object sender, TextChangedEventArgs? e)
     {
-        if (selected == null || PortHint == null) return;
+        if (selected == null || PortHint == null || !Managing || editingId != data.ActiveId) return;
         if (selected.Port == 0 || data.Removed)
         {
             SavePort.IsEnabled = false;
@@ -341,28 +375,30 @@ public partial class MainWindow : Window
     }
     private async Task Run(Func<Task> action)
     {
-        if (busy) return; busy = true; ShowNotice(""); IsEnabled = false;
+        if (busy || exiting) return;
+        busy = true;
+        ShowNotice("");
+        Shell.IsEnabled = false;
+        ServerOverlay.IsEnabled = false;
         try { await action(); }
         catch (Exception e) { ShowNotice(Ui.Error(e), error: true); }
-        finally { busy = false; IsEnabled = true; Refresh(); Detail(false); }
+        finally
+        {
+            busy = false;
+            Shell.IsEnabled = !Managing;
+            ServerOverlay.IsEnabled = true;
+            if (!exiting) { Refresh(); if (Managing && editingId == data.ActiveId) Detail(false); }
+        }
     }
     private static void Check(Response r) { if (!r.Ok) throw new AgentReplyException(r.Message); }
     private async void ApplyClick(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        int Number(TextBox box) => int.TryParse(box.Text, out int value) ? Values.Port(value) : throw new ClientException(ClientError.Integer);
-        var s = (baseline ?? new ServerOptions("", 7000, "")) with
+        if (!int.TryParse(Days.Text, out int days) || days is < 1 or > 99)
         {
-            Host = Host.Text.Trim(),
-            Port = Number(ServerPort),
-            Token = Token.Password,
-            Tls = Tls.IsChecked == true,
-            Protocol = (string)((ComboBoxItem)Protocol.SelectedItem).Content
-        };
-        if (data.Server != null && s.Token == "" && (s.Host != data.Server.Host || s.Port != data.Server.Port)) throw new ClientException(ClientError.Reenter);
-        var cfg = new Settings(Values.Name(MachineName.Text), Number(StartPort), Number(Target), Publish.IsChecked == true);
-        var cd = new Command("settings", Settings: cfg, Server: s, MakeOwner: MakeOwner.IsChecked == true);
-        // Keep the UI responsive while verifying frpc or persisting state.
-        Check(await Task.Run(() => agent.Execute(cd)));
+            ShowNotice(Ui.Message("日志保留天数须为 1 至 99。"), true);
+            return;
+        }
+        if (days != data.Retention) await Send(new("retention", Port: days));
         bool enable = Auto.IsChecked == true, changed = enable != runtime.Autostart;
         if (changed || enable || disableLegacy)
         {
@@ -371,11 +407,13 @@ public partial class MainWindow : Window
             {
                 Auto.IsChecked = runtime.Autostart;
                 UpdateAutoHelp();
-                ShowNotice(Ui.L("SavedConnection", Ui.Error(error)), error: true);
+                ShowNotice(Ui.Error(error), error: true);
                 return;
             }
         }
-        Navigate(DevicesPage); ShowNotice(changed ? enable ? Ui.L("BootEnabled") : Ui.L("BootDisabled") : Ui.L("Saved"));
+        editingSettings = false;
+        Navigate(SettingsPage);
+        ShowNotice(changed ? enable ? Ui.L("BootEnabled") : Ui.L("BootDisabled") : Ui.L("Saved"));
     });
     private void ImportClick(object sender, RoutedEventArgs e)
     {
@@ -395,53 +433,41 @@ public partial class MainWindow : Window
         if (selected == null || !int.TryParse(EditPort.Text, out int port)) return;
         var row = selected;
         string op = row.Self ? "port" : EditingPublishedPort ? "assign-port" : "map";
-        Check(await Task.Run(() => agent.Execute(new Command(op, row.Id, port))));
+        await Send(new(op, row.Id, port, ProfileId: editingId));
         Refresh(true);
         ShowNotice(op == "assign-port" ? Ui.L("Assigned", row.Name, port) : Ui.L("PortSaved"));
     });
     private async Task<int> Map(DeviceRow row)
     {
-        var r = await Task.Run(() => agent.Execute(new Command("connect", row.Id))); Check(r); return r.Port;
+        return (await Send(new("connect", row.Id, ProfileId: data.ActiveId))).Port;
     }
     private async void RowAction(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not DeviceRow row) return;
         Devices.SelectedItem = row;
-        if (row.ReplacementId is { } candidate)
-        {
-            if (MessageBox.Show(this, Ui.L("RejoinPrompt", row.Name, row.Port, candidate[..12]), Ui.L("RejoinReview"),
-                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-            await Run(async () =>
-            {
-                Check(await Task.Run(() => agent.Execute(new Command("replace", row.Id, row.Port, ReplacementId: candidate))));
-                Refresh(true);
-            });
-            return;
-        }
-        if (row.Self || row.PortConflict)
-        {
-            if (row.PortConflict && data.Owner && !row.Self) { LocalMappingOnly.IsChecked = true; Detail(true); }
-            EditPort.Focus(); EditPort.SelectAll(); return;
-        }
+        if (row.PortConflict || row.ReplacementId != null) { await OpenManager(data.ActiveId, true); return; }
+        if (!row.CanOpen) return;
         await Run(async () =>
         {
-            if (row.Live && row.Desktop == "未发布") throw new ClientException(ClientError.PeerPrivate);
+            Guid profile = data.ActiveId;
             int port = await Map(row);
-            var test = await Task.Run(() => agent.TestDesktop(row.Id)); Check(test);
+            await Send(new("test", row.Id, ProfileId: profile));
             var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "mstsc.exe")) { UseShellExecute = false };
             info.ArgumentList.Add("/v:127.0.0.1:" + port); Process.Start(info)?.Dispose();
         });
     }
     private async void CopyClick(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (selected == null || selected.Self) return;
-        int port = await Map(selected); Clipboard.SetText("127.0.0.1:" + port); ShowNotice(Ui.L("Copied"));
+        if (Devices.SelectedItem is not DeviceRow row) return;
+        int port = row.Self ? row.Port : await Map(row);
+        Clipboard.SetText("127.0.0.1:" + port);
+        ShowNotice(Ui.L("Copied"));
     });
     private async void RemoveClick(object sender, RoutedEventArgs e)
     {
         if (selected == null || selected.Self) return; var row = selected;
         if (MessageBox.Show(this, Ui.L("RemovePrompt", row.Name), Ui.L("RemoveTitle"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        await Run(async () => { Check(await Task.Run(() => agent.Execute(new Command("remove", row.Id)))); Refresh(true); });
+        await Run(async () => { await Send(new("remove", row.Id, ProfileId: editingId)); Refresh(true); });
     }
 }
 

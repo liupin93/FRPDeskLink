@@ -24,60 +24,47 @@
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
-    <DataTemplate x:Key="Identity">
-      <DockPanel HorizontalAlignment="Left" ToolTip="{Binding Identity}">
-        <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Secondary}" Margin="5,0,0,0"
-                   Text="{Binding Role, StringFormat='· {0}'}"/>
-        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-      </DockPanel>
-    </DataTemplate>
   </Window.Resources>
   <Grid Margin="6">
     <Border Background="#202532" BorderBrush="#495365" BorderThickness="1" CornerRadius="11">
       <Border.Effect><DropShadowEffect Color="#080D1B" BlurRadius="9" ShadowDepth="1" Opacity=".42"/></Border.Effect>
     </Border>
     <StackPanel Margin="1" KeyboardNavigation.TabNavigation="Cycle">
-      <Grid Height="48" Margin="16,0,8,0">
+      <Grid Height="42" Margin="16,0,8,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Image Source="Assets/tray-brand.png" Width="24" Height="22" Margin="0,0,10,0"/>
         <TextBlock x:Name="Brand" Grid.Column="1" Text="FRPDeskLink" FontFamily="Segoe UI" FontSize="16" VerticalAlignment="Center"/>
-        <ContentControl x:Name="AlertIdentity" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
-                        Content="{Binding}" ContentTemplate="{StaticResource Identity}"/>
         <Button x:Name="OpenSettings" Grid.Column="2" Width="36" ToolTip="{ui:Tr Settings}" AutomationProperties.Name="{ui:Tr Settings}">
           <Image Source="Assets/tray-settings.png" Width="17" Height="17"/>
         </Button>
       </Grid>
       <Border Margin="14,0" Height="1" Background="{StaticResource Divider}"/>
-      <Grid x:Name="Summary" Height="72" Margin="16,0" VerticalAlignment="Center">
-        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1"/><ColumnDefinition Width="116"/></Grid.ColumnDefinitions>
-        <StackPanel VerticalAlignment="Center" Margin="0,0,9,0">
-          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Identity}" FontSize="13" Foreground="{StaticResource Secondary}"/>
-          <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-            <Ellipse Height="8" Width="8" Fill="{Binding Accent}" Margin="0,1,7,0"/>
-            <TextBlock x:Name="Connection" Text="{Binding Label}" FontSize="16" Foreground="{Binding Accent}"/>
-          </StackPanel>
-        </StackPanel>
-        <Border Grid.Column="1" Height="38" Background="{StaticResource Divider}"/>
-        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="16,0,0,0">
-          <TextBlock Text="{ui:Tr OtherOnline}" FontSize="13" Foreground="{StaticResource Secondary}"/>
-          <TextBlock x:Name="OnlineCount" Text="{Binding Count}" FontSize="16" Margin="0,4,0,0"/>
-        </StackPanel>
-      </Grid>
-      <StackPanel x:Name="Alert" Visibility="Collapsed" Margin="16,12,16,11" AutomationProperties.LiveSetting="Polite">
-        <DockPanel>
-          <Ellipse Height="8" Width="8" Margin="0,1,8,0" Fill="{Binding Accent}"/>
-          <TextBlock x:Name="AlertConnection" Text="{Binding Label}" Foreground="{Binding Accent}" FontSize="16" TextWrapping="Wrap"/>
-        </DockPanel>
-        <TextBlock x:Name="Reason" Text="{Binding Detail}" Margin="0,4,0,10" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource Secondary}"/>
-        <DockPanel>
-          <TextBlock Text="{ui:Tr OtherOnline}" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource Secondary}"/>
-          <TextBlock x:Name="AlertCount" Text="{Binding Count}" HorizontalAlignment="Right"/>
+      <StackPanel Margin="16,9,16,0">
+        <TextBlock x:Name="ServerName" Text="{Binding ServerName}" ToolTip="{Binding ServerName}"
+                   FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,0,2"/>
+        <DockPanel ToolTip="{Binding Identity}" HorizontalAlignment="Left" TextBlock.FontSize="13" TextBlock.Foreground="{StaticResource Secondary}">
+          <TextBlock x:Name="Role" DockPanel.Dock="Right" Margin="5,0,0,0" Text="{Binding Role, StringFormat='· {0}'}"/>
+          <TextBlock x:Name="DeviceName" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
       </StackPanel>
+      <Grid x:Name="Summary" Margin="16,7,16,10" AutomationProperties.LiveSetting="Polite">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <DockPanel x:Name="StatusLine" VerticalAlignment="Center">
+          <Ellipse Height="8" Width="8" Margin="0,1,8,0" Fill="{Binding Accent}"/>
+          <TextBlock x:Name="Connection" Text="{Binding Label}" Foreground="{Binding Accent}" FontSize="15" TextWrapping="Wrap"/>
+        </DockPanel>
+        <TextBlock x:Name="Reason" Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Detail}" Margin="0,4,0,0"
+                   TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource Secondary}"/>
+        <DockPanel x:Name="Peers" Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock x:Name="OnlineCount" DockPanel.Dock="Right" Text="{Binding Count}" FontSize="15" Margin="8,0,0,0"/>
+          <TextBlock Text="{ui:Tr OtherOnline}" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource Secondary}"/>
+        </DockPanel>
+      </Grid>
       <TextBlock x:Name="Assisting" Text="{Binding Assistance}" ToolTip="{Binding Assistance}" Visibility="Collapsed"
                  Foreground="#9CD4FF" FontSize="13" Margin="16,0,16,10" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
       <Border Margin="14,0" Height="1" Background="{StaticResource Divider}"/>
-      <Grid Height="50" Margin="7,0">
+      <Grid Height="46" Margin="7,0">
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1"/><ColumnDefinition Width="88"/></Grid.ColumnDefinitions>
         <Button x:Name="OpenManagement" AutomationProperties.Name="{ui:Tr Manage}" Foreground="#9CD4FF" Margin="0,0,6,0">
           <StackPanel Orientation="Horizontal">

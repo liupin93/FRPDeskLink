@@ -10,7 +10,8 @@ internal static partial class Checks
     {
         if (Directory.Exists(root)) throw new IOException("Use a fresh test directory.");
         var original = Path.Combine(oldApp, UpdatePackage.Client);
-        bool split = FileVersionInfo.GetVersionInfo(original).FileVersion == "1.7.5.0";
+        bool installed = File.Exists(Path.Combine(oldApp, InstalledRelease.Receipt));
+        bool split = installed || FileVersionInfo.GetVersionInfo(original).FileVersion == "1.7.5.0";
         if (!split && Mutex.TryOpenExisting(@"Local\FRPDeskLink.UI." + BootProfile.User.Value, out var mutex))
         {
             mutex.Dispose();
@@ -39,22 +40,37 @@ internal static partial class Checks
         string sourceNotices = legacy ? "许可证" : "licenses";
         if (legacy && UpdateFeed.Current != new Version(1, 7, 2))
             throw new InvalidOperationException("Use the 1.7.2 bridge before testing a newer release.");
-        if (Directory.Exists(Path.Combine(oldApp, sourceNotices)))
+        if (installed)
+        {
+            var previous = InstalledRelease.Read(oldApp);
+            previous.Verify(oldApp);
+            foreach (string file in previous.Files.Keys.Append(InstalledRelease.Receipt))
+            {
+                string dest = Path.Combine(root, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                File.Copy(Path.Combine(oldApp, file), dest);
+            }
+        }
+        else if (Directory.Exists(Path.Combine(oldApp, sourceNotices)))
         {
             Directory.CreateDirectory(Path.Combine(root, sourceNotices));
             foreach (string name in new[] { "frp.txt", "desktop.txt", "dotnet.txt", "dotnet-third-party.txt" })
                 File.Copy(Path.Combine(oldApp, sourceNotices, name), Path.Combine(root, sourceNotices, name));
         }
-        File.Copy(original, package.Installed);
-        File.Copy(Path.Combine(workspace, "frp", "frpc.exe"), Path.Combine(root, "frpc.exe"));
+        if (!installed)
+        {
+            File.Copy(original, package.Installed);
+            File.Copy(Path.Combine(workspace, "frp", "frpc.exe"), Path.Combine(root, "frpc.exe"));
+        }
         package.Create();
         string executable, hash;
         if (split)
         {
             using var web = new System.Net.Http.HttpClient(new ComponentServer(Dist(workspace)));
             var feed = new UpdateFeed(web);
-            var target = await feed.LatestComponents(BridgeVersion, CancellationToken.None) ?? throw new InvalidOperationException();
-            await feed.PrepareComponents(target, root, package.Stage, BridgeVersion, new Status(), CancellationToken.None, root, false);
+            var baseline = installed ? InstalledRelease.Read(oldApp).Version : BridgeVersion;
+            var target = await feed.LatestComponents(baseline, CancellationToken.None) ?? throw new InvalidOperationException();
+            await feed.PrepareComponents(target, root, package.Stage, baseline, new Status(), CancellationToken.None, root, false);
             executable = Path.Combine(package.Stage, "Maintenance.exe");
             File.Copy(Path.Combine(package.Stage, "new", InstalledRelease.Tool), executable);
             hash = target.Index!.InstallHash;
@@ -113,6 +129,13 @@ internal static partial class Checks
                 FileVersionInfo.GetVersionInfo(original).FileVersion : targetVersion + ".0") &&
                 File.Exists(Path.Combine(profile.Root, split ? ComponentBoot.Inbox : BootDelivery.FileName)) != outage,
                 outage ? "outage restores desktop and previous boot state without user input" : "online update activates desktop and boot payload without further approval");
+            if (installed)
+            {
+                var current = outage ? profile.Store.Load() : profile.Store.LoadCatalog().Profiles.Single().State;
+                Must(current.Registry.Owner == identity.Id && current.Registry.Find(identity.Id)?.Port == 29747 &&
+                    current.Server?.Token == token && !File.Exists(Path.Combine(profile.Root, "device.dat.pending")),
+                    "boot data format, identity, port and authentication intact");
+            }
             if (legacy)
             {
                 string expected = Path.Combine(root, outage ? "许可证" : "licenses");

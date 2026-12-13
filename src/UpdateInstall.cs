@@ -95,10 +95,14 @@ internal static class UpdateInstall
         child.WaitForExit(5000);
     }
 
-    internal static async Task Acknowledge(Guid id)
+    internal static void Acknowledge()
     {
         Console.WriteLine("started");
         Console.Out.Flush();
+    }
+
+    internal static async Task CleanAfterUpdate(Guid id)
+    {
         UpdatePackage.MigrateLicenses(AppContext.BaseDirectory);
         var package = new UpdatePackage(AppContext.BaseDirectory, id);
         // Windows holds the helper executable open until its process has exited.

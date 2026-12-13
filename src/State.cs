@@ -36,6 +36,7 @@ internal record LocalState(byte[] Identity, Settings Settings, ServerOptions? Se
 {
     internal const int CurrentFormat = 1;
     public int FormatVersion { get; init; }
+    public string? PendingRename { get; init; }
     // Controller-only state. Never include recovery credentials in the shared registry.
     public Dictionary<string, RecoveryTicket>? Tickets { get; init; }
     public string[]? RetiredIds { get; init; }
@@ -47,12 +48,12 @@ internal record LocalState(byte[] Identity, Settings Settings, ServerOptions? Se
         return new(cert.Export(X509ContentType.Pfx), new(Environment.MachineName), null, new(), new()) { FormatVersion = CurrentFormat };
     }
 }
-internal sealed class Storage(string root, bool machine = false)
+internal sealed partial class Storage(string root, bool machine = false)
 {
     private DataProtectionScope Scope => machine ? DataProtectionScope.LocalMachine : DataProtectionScope.CurrentUser;
     // Delete only files produced by this app. Keep the main identity until the other data has been cleared.
     private static readonly string[] LegacyRuntimeFiles = ["candidate.json", "managed.json.next", "managed.json.bak", "managed.json"];
-    private static readonly string[] ProfileFiles = [.. LegacyRuntimeFiles, .. UpdateFeed.TransferFiles, UpdateFeed.ResumeFile, "device.dat.next", "device.dat.bak", "device.dat"];
+    private static readonly string[] ProfileFiles = [.. LegacyRuntimeFiles, .. UpdateFeed.TransferFiles, UpdateFeed.ResumeFile, "device.dat.pending", "device.dat.pending.bak", "device.dat.pending.next", "device.dat.next", "device.dat.bak", "device.dat"];
 
     // Only after loading the authoritative encrypted profile and acquiring its lease.
     internal static void RemoveLegacyRuntime(string directory)
@@ -90,6 +91,7 @@ internal sealed class Storage(string root, bool machine = false)
         using (new FileStream(Path.Combine(rootDir.FullName, "device.lock"), FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose))
         {
+            if (!boot) LogService.RemoveAll(directory);
             disableStartup();
             foreach (string name in files) File.Delete(Path.Combine(rootDir.FullName, name));
         }
@@ -165,7 +167,8 @@ internal sealed class Storage(string root, bool machine = false)
         finally { File.Delete(temp); }
     }
 }
-internal record Command(string Op, string Value = "", int Port = 0, Settings? Settings = null, ServerOptions? Server = null, bool MakeOwner = false, string? ReplacementId = null, UpdateQuery? Update = null);
+internal record Command(string Op, string Value = "", int Port = 0, Settings? Settings = null, ServerOptions? Server = null, bool MakeOwner = false, string? ReplacementId = null, UpdateQuery? Update = null,
+    Guid ProfileId = default, string? Alias = null, Guid? ExpectedActive = null, Guid ProbeId = default, LogQuery? Logs = null, string[]? Impact = null);
 internal record Announcement(string Name, int Start, int Port = 0, string Op = "sync", int[]? Reserved = null, long OwnerEpoch = 0)
 {
     // Older peers reconstruct the signed JSON. Keep ordinary requests byte-for-byte compatible.
@@ -173,7 +176,12 @@ internal record Announcement(string Name, int Start, int Port = 0, string Op = "
     public RecoveryRequest? Recovery { get; init; }
 }
 internal record Response(bool Ok = true, string Message = "", Registry? Registry = null, bool Published = false, bool Revoked = false, int Port = 0, Snapshot? Snapshot = null, string? Registrar = null, long AppliedPortRevision = 0, string? RegistrarName = null,
-    bool NeedsTicket = false, RecoveryChallenge? Challenge = null, bool CanAssist = false);
+    bool NeedsTicket = false, RecoveryChallenge? Challenge = null, bool CanAssist = false)
+{
+    public Guid ProfileId { get; init; }
+    public LogPage? LogPage { get; init; }
+    public Snapshot? Cached { get; init; }
+}
 internal enum PortUpdateStatus { None, Pending, Confirmed }
 internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int Port, int LocalPort, string Status, string Desktop, string Detail, bool Live, PortUpdateStatus PortUpdate, string? ReplacementId = null)
 {
@@ -194,6 +202,12 @@ internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int P
     public string Address => LocalPort > 0 ? "127.0.0.1:" + LocalPort : "—";
     public bool PortConflict => Detail.StartsWith("本地端口", StringComparison.Ordinal);
     public string AddressHint => Port == 0 ? "" : Ui.L(Self ? "OtherUsage" : PortConflict ? "LocalConflict" : "LocalUsage");
+    public string AdminRole => Role.Length == 0 ? Ui.L("TrayClient") : Role;
+    [System.Text.Json.Serialization.JsonIgnore] public bool CanAssign { get; init; }
+    public string ManageLabel => Ui.L(ReplacementId != null ? "RejoinReview" : CanAssign ? "Edit" : "EditMapping");
+    public bool CanOpen => !Self && !PortConflict && ReplacementId == null && CanAct;
+    public bool CanChoose => CanOpen || !Self && (PortConflict || ReplacementId != null);
+    public string OpenLabel => Self ? Ui.L("ThisPc") : PortConflict || ReplacementId != null ? Ui.L("CardManage") : Action;
     public bool CanAct => Port > 0 && (Self || PortConflict || !Live || Desktop != "未发布");
     public string Action => Ui.L(ReplacementId != null ? "RejoinReview" : Port == 0 ? "Pending" : Self ? "Edit" : PortConflict ? "Resolve" : !Live || Desktop == "发布状态未知" ? "Attempt" : CanAct ? "Connect" : "NotShared");
 }
@@ -205,8 +219,15 @@ internal record RemovedDevice(string Id, string? Name)
 }
 internal record Snapshot(string Id, Settings Settings, ServerOptions? Server, string Network, string Directory, bool Owner, bool Removed, DeviceRow[] Devices, RemovedDevice[] RemovedDevices, string OwnerId)
 {
+    public ProfileSummary[] Profiles { get; init; } = [];
+    public Guid ActiveId { get; init; }
+    public int Retention { get; init; } = 30;
+    public string[] Connections { get; init; } = [];
+    public long LogRevision { get; init; }
+    public bool LogError { get; init; }
+    internal string Alias => Profiles.FirstOrDefault(x => x.Id == ActiveId)?.DisplayAlias ?? "";
     public string[] Assisting { get; init; } = [];
-    internal bool WaitingForRegistration => Server != null && !Removed && Devices[0].Port == 0;
+    internal bool WaitingForRegistration => Server != null && !Removed && Devices is [{ Port: 0 }, ..];
 }
 internal static class Values
 {

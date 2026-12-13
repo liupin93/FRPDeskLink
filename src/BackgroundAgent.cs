@@ -61,7 +61,7 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
     {
         if (!profile.Enabled || !profile.Exists) throw new InvalidDataException("未启用开机任务或缺少设备数据。");
         using var stop = new CancellationTokenSource();
-        await using var agent = new Agent(profile.Root, exe, background: true,
+        await using var agent = new ProfileManager(profile.Root, exe, background: true,
             fetcher: (query, ct) => UpdateBridge.FromTray(channel, query, ct));
         profile.UpgradeKey();
         profile.SetStopped(false);
@@ -88,7 +88,7 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
         finally { stop.Cancel(); await Task.WhenAll(pending); }
     }
 
-    private async Task Serve(NamedPipeServerStream pipe, Agent agent, CancellationTokenSource stop)
+    private async Task Serve(NamedPipeServerStream pipe, ProfileManager agent, CancellationTokenSource stop)
     {
         using (pipe)
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
@@ -103,6 +103,7 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
                 var command = await channel.Receive<Command>(pipe, nonce, timeout.Token);
                 if (command is { Op: UpdateWire.Operation, Update: { } query })
                 {
+                    if (command.ProfileId == Guid.Empty || agent.View().ActiveId != command.ProfileId) return;
                     timeout.CancelAfter(TimeSpan.FromMinutes(20));
                     await UpdateWire.Send(pipe, query, (q, ct) => agent.FetchUpdate(command.Value, q, ct), timeout.Token);
                     return;
@@ -116,10 +117,9 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
                     result = new();
                 }
                 else if (command.Op == "view") result = new();
-                else if (command.Op == "test") result = await agent.TestDesktop(command.Value);
                 else result = await agent.Execute(command);
                 nonce[0] = 1;
-                await channel.Send(pipe, result with { Snapshot = agent.View() }, nonce, timeout.Token);
+                await channel.Send(pipe, result.LogPage != null || result.Cached != null ? result : result with { Snapshot = agent.View() }, nonce, timeout.Token);
                 // Wait for the client to consume the reply before closing a Windows pipe.
                 _ = await pipe.ReadAsync(new byte[1], timeout.Token);
             }
@@ -169,9 +169,8 @@ internal sealed class BackgroundClient(BootProfile profile) : IAgent
 
     public Task<Response> Execute(Command command) => Call(command);
     public Task<UpdateStream> FetchUpdate(string id, UpdateQuery request, CancellationToken token) =>
-        UpdateBridge.Open(channel, new(UpdateWire.Operation, id, Update: request), false, token);
+        UpdateBridge.Open(channel, new(UpdateWire.Operation, id, Update: request, ProfileId: View().ActiveId), false, token);
     internal Task ServeUpdates(UpdateFetcher fetcher, CancellationToken token) => UpdateBridge.Listen(channel, fetcher, token);
-    public Task<Response> TestDesktop(string id) => Call(new("test", id));
     public async ValueTask DisposeAsync()
     {
         await Call(new("quit"), 5000);

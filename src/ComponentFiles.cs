@@ -128,6 +128,22 @@ internal sealed class ComponentInstall(string root, string stage, InstalledRelea
     private string New => Path.Combine(stage, "new");
     private string Old => Path.Combine(stage, "old");
 
+    // Windows can report ACCESS_DENIED for a directory rename while a file
+    // inside it is still open. Never overwrite a destination during retries.
+    private static void MoveRuntime(string source, string destination)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            ComponentFiles.Regular(source);
+            try { Directory.Move(source, destination); return; }
+            catch (IOException e) when (attempt < 8 && (e.HResult & 0xffff) is 5 or 32 or 33 &&
+                Directory.Exists(source) && !Path.Exists(destination))
+            {
+                Thread.Sleep(250);
+            }
+        }
+    }
+
     internal void Preflight()
     {
         target.Verify(New);
@@ -158,9 +174,9 @@ internal sealed class ComponentInstall(string root, string stage, InstalledRelea
         if (!target.Intact(root, "runtime") || !Directory.Exists(runtime))
         {
             string? backup = Directory.Exists(runtime) ? Path.Combine(Old, "dotnet") : null;
-            if (backup != null) Directory.Move(runtime, backup);
+            if (backup != null) MoveRuntime(runtime, backup);
             changes.Add((runtime, backup, true));
-            Directory.Move(Path.Combine(New, "dotnet"), runtime);
+            MoveRuntime(Path.Combine(New, "dotnet"), runtime);
         }
         foreach (var name in InstalledRelease.Required.Append(InstalledRelease.Receipt))
         {
@@ -197,8 +213,8 @@ internal sealed class ComponentInstall(string root, string stage, InstalledRelea
             {
                 if (tree)
                 {
-                    if (Directory.Exists(path)) Directory.Move(path, Path.Combine(New, "dotnet"));
-                    if (backup != null) Directory.Move(backup, path);
+                    if (Directory.Exists(path)) MoveRuntime(path, Path.Combine(New, "dotnet"));
+                    if (backup != null) MoveRuntime(backup, path);
                 }
                 else if (backup != null) File.Move(backup, path, true);
                 else File.Delete(path);

@@ -52,6 +52,7 @@ internal sealed class BootProfile(string userDirectory)
         if (Directory.Exists(Root) && !File.Exists(KeyFile) && Directory.EnumerateFileSystemEntries(Root).Any())
             throw new IOException("开机数据目录已有其他文件，无法接管。");
         ProtectDirectory(Root, true);
+        ProtectDirectory(Path.Combine(userDirectory, "Logs"), true);
         if (!File.Exists(KeyFile))
         {
             var key = RandomNumberGenerator.GetBytes(32);
@@ -103,9 +104,9 @@ internal sealed class BootProfile(string userDirectory)
         using (Lock())
         using (new FileStream(Path.Combine(userDirectory, "device.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
         {
-            var original = Store.Load();
+            var original = Store.LoadCatalog();
             var user = new Storage(userDirectory);
-            user.Save(original, verify: true);
+            user.SaveCatalog(original);
         }
         Clear();
     }

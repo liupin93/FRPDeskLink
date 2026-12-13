@@ -2,6 +2,8 @@ namespace DeskLink;
 
 internal sealed partial class Agent
 {
+    // Older controllers and clients use this value on the wire.
+    internal const string DuplicateName = "机器名已被使用，请在设置中修改。";
     internal const string RejoinRequested = "请在主控的同名设备行核对身份，确认重新登记。";
     internal const string Replaced = "此设备标识已被替换，请使用重新登记后的客户端。";
     private const string RejoinExpired = "重新登记请求已变化或过期，请刷新后核对。";

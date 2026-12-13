@@ -96,11 +96,12 @@ internal static partial class Checks
             Path.GetRelativePath(full, x).Replace('\\', '/'), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(x))))),
             $"full and split layouts match for all {all.Length} files");
 
-        // Exercise the first public split installation, including actual file reuse and rollback.
-        string original = Path.Combine(dist, "full", "FRPDeskLink-v1.8.0-full-win-x64.zip");
-        if (index.Version > new Version(1, 8, 0) && File.Exists(original))
+        // Exercise both the first split release and the last single-profile client.
+        foreach (string version in new[] { "1.8.0", "1.8.1" })
         {
-            string installed = Path.Combine(root, "original"), patch = Path.Combine(root, "patch");
+            string original = Path.Combine(dist, "full", $"FRPDeskLink-v{version}-full-win-x64.zip");
+            if (index.Version <= Version.Parse(version) || !File.Exists(original)) continue;
+            string installed = Path.Combine(root, "original-" + version), patch = Path.Combine(root, "patch-" + version);
             ZipFile.ExtractToDirectory(original, installed);
             var previous = InstalledRelease.Read(installed);
             previous.Verify(installed);
@@ -143,10 +144,17 @@ internal static partial class Checks
         File.Delete(Path.Combine(full, dll));
         Plan(older, "client", "runtime");
         var repair = new ComponentInstall(full, stage, release);
-        repair.Install();
+        static async Task WithOpenFile(string path, Action apply)
+        {
+            using var held = File.OpenRead(path);
+            var releaseLock = Task.Run(async () => { await Task.Delay(400); held.Dispose(); });
+            try { apply(); }
+            finally { await releaseLock; }
+        }
+        await WithOpenFile(Path.Combine(full, release.Files.Keys.First(x => x.EndsWith("coreclr.dll"))), repair.Install);
         release.Verify(full);
-        repair.Restore();
-        Must(!File.Exists(Path.Combine(full, dll)), "runtime repair and rollback restore prior tree");
+        await WithOpenFile(Path.Combine(full, dll), repair.Restore);
+        Must(!File.Exists(Path.Combine(full, dll)), "runtime repair and rollback tolerate transient file locks and restore prior tree");
 
         var boot = new BootProfile(Path.Combine(root, "profile"));
         boot.Prepare();

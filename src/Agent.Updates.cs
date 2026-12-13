@@ -93,17 +93,25 @@ internal sealed partial class Agent
             session = Session(id);
             helping.Add(id, false);
         }
+        bool transferring = false, completed = false;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
             var request = await Frames.Read<UpdateQuery>(link, timeout.Token).ConfigureAwait(false);
             if (UpdateWire.Method(request) != method) return;
-            if (request.Blob != null) lock (gate) helping[id] = true;
+            if (request.Blob != null)
+            {
+                lock (gate) helping[id] = true;
+                transferring = true;
+                Record(EventCode.Helping, peer: id);
+            }
             await UpdateWire.Send(link, request, fetchUpdate, session.Token).ConfigureAwait(false);
+            completed = true;
         }
         finally
         {
+            if (transferring) Record(completed ? EventCode.HelpEnd : EventCode.HelpAborted, completed ? Severity.Info : Severity.Warn, id);
             lock (gate) helping.Remove(id);
             End(id, session);
         }
@@ -112,6 +120,7 @@ internal sealed partial class Agent
     public async Task<UpdateStream> FetchUpdate(string id, UpdateQuery request, CancellationToken token)
     {
         UpdateWire.Validate(request);
+        if (request.Blob != null) Record(EventCode.Requesting, peer: id);
         CancellationTokenSource session;
         lock (gate)
         {
@@ -139,6 +148,7 @@ internal sealed partial class Agent
         }
         catch (Exception e) when (UpdateWire.Unavailable(e))
         {
+            if (request.Blob != null) Record(EventCode.RequestFailed, Severity.Warn, id);
             Close();
             token.ThrowIfCancellationRequested();
             throw new HttpRequestException(null, e);

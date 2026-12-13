@@ -41,8 +41,30 @@
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DataGridCell"><Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center"/></Border></ControlTemplate></Setter.Value></Setter>
       <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#DDEDFE"/></Trigger></Style.Triggers>
     </Style>
+    <Style TargetType="TabItem">
+      <Setter Property="Foreground" Value="#49617B"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Border x:Name="Tab" BorderThickness="0,0,0,2" BorderBrush="Transparent" Padding="15,8" Background="Transparent">
+              <ContentPresenter ContentSource="Header"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="Background" Value="#F0F6FD"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Blue}"/>
+                <Setter TargetName="Tab" Property="BorderBrush" Value="{StaticResource Blue}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Tab" Property="Opacity" Value=".5"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
   <Grid>
+  <Grid x:Name="Shell">
     <Grid.ColumnDefinitions><ColumnDefinition Width="146"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Border Background="#EDF2F7" BorderBrush="#D8E1ED" BorderThickness="0,0,1,0">
       <DockPanel Margin="12,19,9,16">
@@ -59,17 +81,64 @@
           </StackPanel>
         </Button>
         <StackPanel>
+          <Button x:Name="ServersNav" Click="ServersClick" Style="{StaticResource NavigationButton}" Tag="&#xE968;" Content="{ui:Tr Servers}"/>
           <Button x:Name="DevicesNav" Click="DevicesClick" Style="{StaticResource NavigationButton}" Tag="&#xE772;" Content="{ui:Tr Devices}"/>
           <Button x:Name="SettingsNav" Click="SettingsClick" Style="{StaticResource NavigationButton}" Tag="&#xE713;" Content="{ui:Tr Settings}"/>
+          <Button x:Name="LogsNav" Click="LogsClick" Style="{StaticResource NavigationButton}" Tag="&#xE9F9;" Content="{ui:Tr Logs}"/>
           <Button x:Name="AboutNav" Click="AboutClick" Style="{StaticResource NavigationButton}" Tag="&#xE946;" Content="{ui:Tr About}"/>
         </StackPanel>
       </DockPanel>
     </Border>
     <Grid Grid.Column="1">
       <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <DockPanel x:Name="ServersPage" Visibility="Collapsed" Margin="22,20,12,12">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,2,16">
+          <Button DockPanel.Dock="Right" Content="{ui:Tr AddServer}" Click="AddClick" Style="{StaticResource Primary}"/>
+          <TextBlock Text="{ui:Tr Servers}" FontSize="25" FontWeight="SemiBold"/>
+        </DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">
+          <StackPanel SizeChanged="CardsResized" x:Name="CardArea">
+            <ItemsControl x:Name="Cards">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate><DataTemplate>
+                <Border Padding="16,14" Margin="0,0,10,12" BorderThickness="1" Background="{Binding Fill}" BorderBrush="{Binding Stroke}" CornerRadius="8">
+                  <StackPanel>
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" Foreground="{Binding Status.CardColor}"
+                                 Text="{Binding Status.Label, StringFormat='●  {0}'}" FontSize="13" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Setter Property="ToolTip" Value="{Binding Status.Detail}"/>
+                            <Style.Triggers><DataTrigger Binding="{Binding Status.Detail}" Value=""><Setter Property="ToolTip" Value="{x:Null}"/></DataTrigger></Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
+                      <TextBlock Text="{Binding Alias}" ToolTip="{Binding Alias}" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <TextBlock Margin="0,12,0,2" Text="{Binding Host}" ToolTip="{Binding Host}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Transport}" Foreground="#506984" FontSize="13"/>
+                    <Border Margin="0,12,0,8" Height="1" Background="#DCE5F0"/>
+                    <TextBlock Text="{Binding Local}" ToolTip="{Binding Local}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Margin="0,4,0,14" Foreground="#506984" Text="{Binding Total}" FontSize="13"/>
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Margin="0" Click="ToggleClick" Content="{Binding Toggle}" Foreground="{StaticResource Blue}"/>
+                      <StackPanel Orientation="Horizontal">
+                        <Button Click="ManageClick" Content="{ui:Tr CardManage}"/>
+                        <Button Click="TestCardClick" Content="{ui:Tr Test}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button x:Name="AddCard" Height="88" HorizontalAlignment="Left" Foreground="{StaticResource Blue}" BorderBrush="#B1C8E2" Click="AddClick" Content="{ui:Tr AddServer}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
       <Grid x:Name="DevicesPage" Margin="22,20,22,14">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,16"><TextBlock DockPanel.Dock="Left" Text="{ui:Tr DeviceList}" FontSize="25" FontWeight="SemiBold"/>
+          <Button DockPanel.Dock="Right" Margin="12,0,0,0" x:Name="ManageActive" Content="{ui:Tr ManageServer}" Click="OpenActiveClick"/>
           <TextBlock x:Name="SyncState" Margin="10,0,0,0" HorizontalAlignment="Right" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" Foreground="#526579" TextTrimming="CharacterEllipsis"/></DockPanel>
         <DataGrid Grid.Row="1" x:Name="Devices" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserSortColumns="False"
           AutoGenerateColumns="False" HeadersVisibility="Column" IsReadOnly="True" SelectionMode="Single" GridLinesVisibility="Horizontal"
@@ -95,39 +164,37 @@
               <StackPanel><TextBlock Text="{Binding Address}" FontFamily="Consolas" FontSize="15"/><TextBlock Text="{Binding AddressHint}" FontSize="11" Foreground="#617489"/></StackPanel>
             </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
             <DataGridTemplateColumn Header="{ui:Tr Action}" Width="98"><DataGridTemplateColumn.CellTemplate><DataTemplate>
-              <Button Content="{Binding Action}" IsEnabled="{Binding CanAct}" Click="RowAction" Padding="7,5" Margin="0" FontSize="12" Foreground="#1659A3"/>
+              <Button Content="{Binding OpenLabel}" IsEnabled="{Binding CanChoose}" Click="RowAction" Padding="7,5" Margin="0" FontSize="12" Foreground="#1659A3"/>
             </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
           </DataGrid.Columns>
         </DataGrid>
-        <Border Grid.Row="2" Background="White" BorderBrush="#D7E0EB" BorderThickness="1" CornerRadius="6" Padding="14" Margin="0,12,0,0">
+        <Button Grid.Row="1" x:Name="EmptyDevices" HorizontalAlignment="Center" VerticalAlignment="Center" Click="EmptyDevicesClick"/>
+        <Border x:Name="DetailPanel" Grid.Row="2" Background="White" BorderBrush="#D7E0EB" BorderThickness="1" CornerRadius="6" Padding="14" Margin="0,12,0,0">
           <Border.Style><Style TargetType="Border"><Style.Triggers>
             <DataTrigger Binding="{Binding Visibility, ElementName=AssistPanel}" Value="Visible">
               <Setter Property="Visibility" Value="Collapsed"/>
             </DataTrigger>
           </Style.Triggers></Style></Border.Style>
-          <StackPanel><TextBlock x:Name="DetailTitle" TextTrimming="CharacterEllipsis" FontSize="17" FontWeight="SemiBold" Text="{ui:Tr Detail}" Margin="0,0,0,9"/>
-            <CheckBox x:Name="LocalMappingOnly" Content="{ui:Tr MapOnly}" Margin="0,0,0,8" Visibility="Collapsed" Checked="MappingModeChanged" Unchecked="MappingModeChanged"/>
-            <WrapPanel><TextBlock x:Name="PortLabel" Text="{ui:Tr PublishedPort}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <TextBox x:Name="EditPort" Width="74" Margin="0,0,8,0" MaxLength="5" TextChanged="PortChanged"/>
-              <Button x:Name="SavePort" Content="{ui:Tr SavePort}" Click="PortClick" Style="{StaticResource Primary}"/>
-              <Button x:Name="Copy" Content="{ui:Tr CopyAddress}" Click="CopyClick"/>
-              <Button x:Name="Remove" Content="{ui:Tr Remove}" Click="RemoveClick"/>
-            </WrapPanel><TextBlock x:Name="PortHint" TextWrapping="Wrap" Margin="0,7,0,0" Foreground="#53677D"/>
-          </StackPanel>
+          <DockPanel>
+            <Button x:Name="OpenDesktop" DockPanel.Dock="Right" Margin="8,0,0,0" Content="{ui:Tr Connect}" Click="RowAction" Style="{StaticResource Primary}"/>
+            <Button x:Name="Copy" DockPanel.Dock="Right" Margin="8,0,0,0" Content="{ui:Tr CopyAddress}" Click="CopyClick"/>
+            <StackPanel>
+              <TextBlock x:Name="DeviceTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="DeviceAddress" Margin="0,5,0,0" Foreground="#53677D" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </DockPanel>
         </Border>
       </Grid>
       <DockPanel x:Name="SettingsPage" Visibility="Collapsed">
         <Border DockPanel.Dock="Bottom" Background="#F6F8FB" Padding="24,9,24,9" BorderBrush="#D8E1ED" BorderThickness="0,1,0,0">
           <StackPanel Orientation="Horizontal">
             <Button x:Name="Apply" Content="{ui:Tr Save}" Click="ApplyClick" Style="{StaticResource Primary}"/>
-            <Button Content="{ui:Tr Cancel}" Click="DevicesClick"/>
           </StackPanel>
         </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="24,16,24,8">
           <DockPanel>
             <TextBlock x:Name="SettingsTitle" Text="{ui:Tr Settings}" FontSize="25" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            <Button DockPanel.Dock="Right" Margin="14,0,0,0" Click="ImportClick" Content="{ui:Tr Import}"/>
             <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
               <Label Target="{Binding ElementName=LanguagePicker}" Content="语言 / Language" Padding="0,0,8,0" VerticalAlignment="Center"/>
               <ComboBox x:Name="LanguagePicker" Width="165" Padding="7,5" VerticalContentAlignment="Center"
@@ -138,32 +205,21 @@
               </ComboBox>
             </StackPanel>
           </DockPanel>
-          <Border Padding="12,9" Margin="0,12,0,2" Background="#EBF3FF" BorderBrush="#CADDF5" BorderThickness="1" CornerRadius="5">
+              <CheckBox x:Name="Auto" Margin="0,14,0,0" Content="{ui:Tr Auto}" Checked="AutoChanged" Unchecked="AutoChanged"/>
+              <TextBlock x:Name="AutoHelp" TextWrapping="Wrap" FontSize="12" Foreground="#576D83" Margin="0,4,0,6"/>
+              <Button x:Name="DisableLegacy" Content="{ui:Tr DisableOld}" Margin="0,0,0,5" Padding="6,3" FontSize="12" HorizontalAlignment="Left" Visibility="Collapsed" Click="DisableLegacyClick"/>
+          <Border Background="White" Padding="15,4,15,15" CornerRadius="6" BorderThickness="1" BorderBrush="#D7E0EB" Margin="0,12">
             <StackPanel>
-              <CheckBox x:Name="MakeOwner" Content="{ui:Tr MakeOwner}" FontWeight="SemiBold"/>
-              <TextBlock x:Name="RoleInfo" TextWrapping="Wrap" Foreground="#345576"/>
+              <TextBlock Text="{ui:Tr Retention}" Style="{StaticResource Label}"/>
+              <TextBox x:Name="Days" Width="100" HorizontalAlignment="Left" MaxLength="4"/>
+              <TextBlock Text="{ui:Tr LogFolder}" Style="{StaticResource Label}"/>
+              <TextBox x:Name="LogsPath" IsReadOnly="True" TextWrapping="Wrap"/>
+              <WrapPanel Margin="0,12,0,0">
+                <Button Content="{ui:Tr OpenFolder}" Click="OpenLogsClick"/>
+                <Button x:Name="ClearAll" Content="{ui:Tr ClearAll}" Click="ClearLogClick" Foreground="#9F341B"/>
+              </WrapPanel>
             </StackPanel>
           </Border>
-          <Expander x:Name="RemovedSection" Header="{ui:Tr RemovedDevices}" Visibility="Collapsed" Margin="0,8,0,0">
-            <StackPanel Margin="0,8,0,0">
-              <TextBlock x:Name="RemovedHelp" Foreground="#53677D" TextWrapping="Wrap" Margin="0,0,0,6"/>
-              <DataGrid x:Name="RemovedList" AutomationProperties.Name="{ui:Tr RemovedDevices}" AutoGenerateColumns="False" IsReadOnly="True"
-                        CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" HeadersVisibility="Column"
-                        SelectionMode="Single" RowHeight="39" MaxHeight="212" Background="White" BorderBrush="#D7E0EB"
-                        GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E5EBF2">
-                <DataGrid.Columns>
-                  <DataGridTextColumn Header="{ui:Tr Computer}" Binding="{Binding DisplayName}" Width="*"/>
-                  <DataGridTemplateColumn Header="{ui:Tr DeviceId}" Width="1.1*" SortMemberPath="Id"><DataGridTemplateColumn.CellTemplate>
-                    <DataTemplate><TextBlock Text="{Binding ShortId}" FontFamily="Consolas" ToolTip="{Binding Id}"/></DataTemplate>
-                  </DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                  <DataGridTemplateColumn x:Name="RemovedAction" Header="{ui:Tr Action}" Width="82"><DataGridTemplateColumn.CellTemplate>
-                    <DataTemplate><Button x:Name="ReleaseDevice" Content="{ui:Tr Allow}" Click="AllowClick" Padding="9,3"
-                                          AutomationProperties.Name="{Binding AllowLabel}" HorizontalAlignment="Left"/></DataTemplate>
-                  </DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                </DataGrid.Columns>
-              </DataGrid>
-            </StackPanel>
-          </Expander>
           <Expander x:Name="DataSection" Header="{ui:Tr LocalData}" Margin="0,8,0,0" Collapsed="DataSectionCollapsed">
             <StackPanel Margin="0,8,0,0">
               <TextBlock Text="{ui:Tr UserDirectory}" Foreground="#435771" Margin="0,0,0,4"/>
@@ -182,36 +238,54 @@
               </Border>
             </StackPanel>
           </Expander>
-          <Grid Margin="0,15,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="26"/><ColumnDefinition/></Grid.ColumnDefinitions>
-            <StackPanel>
-              <TextBlock Text="{ui:Tr Server}" FontSize="18" FontWeight="SemiBold"/>
-              <TextBlock Text="{ui:Tr ServerAddress}" Style="{StaticResource Label}"/><TextBox x:Name="Host"/>
-              <TextBlock Text="{ui:Tr ServerPort}" Style="{StaticResource Label}"/><TextBox x:Name="ServerPort" Text="7000"/>
-              <TextBlock Text="{ui:Tr Token}" Style="{StaticResource Label}"/><PasswordBox x:Name="Token"/>
-              <TextBlock x:Name="TokenHint" Text="{ui:Tr Discover}" FontSize="12" TextWrapping="Wrap" Foreground="#576D83" Margin="0,5,0,0"/>
-              <TextBlock Text="{ui:Tr Protocol}" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="Protocol" Padding="6" SelectedIndex="0"><ComboBoxItem Content="tcp"/><ComboBoxItem Content="kcp"/><ComboBoxItem Content="quic"/><ComboBoxItem Content="websocket"/><ComboBoxItem Content="wss"/></ComboBox>
-              <CheckBox x:Name="Tls" Content="{ui:Tr UseTLS}" IsChecked="True" Margin="0,13,0,0"/>
-            </StackPanel>
-            <StackPanel Grid.Column="2">
-              <TextBlock Text="{ui:Tr LocalSettings}" FontSize="18" FontWeight="SemiBold"/>
-              <TextBlock Text="{ui:Tr UniqueName}" Style="{StaticResource Label}"/><TextBox x:Name="MachineName"/>
-              <TextBlock Text="{ui:Tr LocalId}" Style="{StaticResource Label}"/>
-              <TextBox x:Name="IdentityText" IsReadOnly="True" FontFamily="Consolas" FontSize="12" ToolTip="{ui:Tr CopyIdHint}"/>
-              <TextBlock Text="{ui:Tr StartPort}" Style="{StaticResource Label}"/><TextBox x:Name="StartPort" Text="7001"/>
-              <TextBlock Text="{ui:Tr StartHint}" TextWrapping="Wrap" FontSize="12" Foreground="#576D83" Margin="0,5,0,0"/>
-              <CheckBox x:Name="Auto" Margin="0,14,0,0" Content="{ui:Tr Auto}" Checked="AutoChanged" Unchecked="AutoChanged"/>
-              <TextBlock x:Name="AutoHelp" TextWrapping="Wrap" FontSize="12" Foreground="#576D83" Margin="0,4,0,6"/>
-              <Button x:Name="DisableLegacy" Content="{ui:Tr DisableOld}" Margin="0,0,0,5" Padding="6,3" FontSize="12" HorizontalAlignment="Left" Visibility="Collapsed" Click="DisableLegacyClick"/>
-              <CheckBox x:Name="Publish" Margin="0,5,0,4" Content="{ui:Tr Publish}"/>
-              <Expander Header="{ui:Tr LocalRdp}" Margin="0,12,0,0"><StackPanel>
-                <TextBlock Text="{ui:Tr Target}" Style="{StaticResource Label}"/><TextBox x:Name="Target" Text="3389"/>
-                <TextBlock x:Name="RdpInfo" Margin="0,5" FontSize="12" TextWrapping="Wrap" Foreground="#576D83"/>
-              </StackPanel></Expander>
-            </StackPanel>
-          </Grid>
         </StackPanel>
         </ScrollViewer>
+      </DockPanel>
+      <DockPanel x:Name="LogsPage" Visibility="Collapsed" Margin="22,20,22,14">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+          <Button x:Name="ClearServer" DockPanel.Dock="Right" Margin="0" Content="{ui:Tr ClearLogs}" Click="ClearLogClick"/>
+          <TextBlock FontSize="25" FontWeight="SemiBold" Text="{ui:Tr Logs}"/>
+        </DockPanel>
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,9">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="1.45*"/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <ComboBox x:Name="LogServer" Padding="8,6" Margin="0,0,8,0" DisplayMemberPath="Alias" AutomationProperties.Name="{ui:Tr Servers}" SelectionChanged="LogScopeChanged"/>
+          <ComboBox x:Name="Levels" Grid.Column="1" Padding="8,6" Margin="0,0,8,0" SelectedIndex="0" AutomationProperties.Name="{ui:Tr Level}" SelectionChanged="FilterChanged">
+            <ComboBoxItem Content="{ui:Tr AllLevels}"/><ComboBoxItem Content="{ui:Tr Debug}"/><ComboBoxItem Content="{ui:Tr Info}"/>
+            <ComboBoxItem Content="{ui:Tr Warn}"/><ComboBoxItem Content="{ui:Tr Error}"/>
+          </ComboBox>
+          <ComboBox x:Name="Periods" Grid.Column="2" Padding="8,6" SelectedIndex="0" AutomationProperties.Name="{ui:Tr Date}" SelectionChanged="LogScopeChanged">
+            <ComboBoxItem Content="{ui:Tr Today}"/><ComboBoxItem Content="{ui:Tr Week}"/><ComboBoxItem Content="{ui:Tr Month}"/>
+            <ComboBoxItem Content="{ui:Tr AllDates}"/><ComboBoxItem Content="{ui:Tr Custom}"/>
+          </ComboBox>
+        </Grid>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" x:Name="CustomRange" Visibility="Collapsed" Margin="0,0,0,9">
+          <DatePicker x:Name="FromDate" Width="164" SelectedDateChanged="LogScopeChanged"/>
+          <TextBlock Text="  —  " VerticalAlignment="Center"/>
+          <DatePicker x:Name="ToDate" Width="164" SelectedDateChanged="LogScopeChanged"/>
+        </StackPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+          <CheckBox x:Name="ScrollLogs" DockPanel.Dock="Right" Margin="14,0,0,0" IsChecked="True" VerticalAlignment="Center" Content="{ui:Tr ScrollLogs}"/>
+          <TextBlock Text="{ui:Tr Search}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <TextBox x:Name="SearchLogs" TextChanged="FilterChanged" AutomationProperties.Name="{ui:Tr Search}"/>
+        </DockPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+          <Button DockPanel.Dock="Right" Content="{ui:Tr CopySelection}" Click="CopyLogClick" Margin="0"/>
+          <TextBlock x:Name="LogCount" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#506984"/>
+        </DockPanel>
+        <DataGrid x:Name="LogGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserSortColumns="False"
+                  SelectionMode="Extended" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E6ECF3"
+                  Background="White" BorderBrush="#D7E0EB" EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling" FontSize="13">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{ui:Tr Time}" Binding="{Binding Time}" Width="126"/>
+            <DataGridTemplateColumn Header="{ui:Tr Level}" Width="84"><DataGridTemplateColumn.CellTemplate>
+              <DataTemplate><TextBlock Text="{Binding Level}" Foreground="{Binding Color}"/></DataTemplate>
+            </DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+            <DataGridTextColumn Header="{ui:Tr Source}" Binding="{Binding Source}" Width="110"/>
+            <DataGridTemplateColumn Header="{ui:Tr Content}" Width="*"><DataGridTemplateColumn.CellTemplate>
+              <DataTemplate><TextBlock Text="{Binding Content}" TextWrapping="Wrap"/></DataTemplate>
+            </DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
       </DockPanel>
       <ui:AboutView x:Name="AboutPage" Visibility="Collapsed"/>
       <StackPanel Grid.Row="1">
@@ -243,5 +317,123 @@
         </DockPanel>
       </Border>
     </Grid>
+  </Grid>
+  <Grid x:Name="ServerOverlay" Visibility="Collapsed" Background="#550F2135" KeyboardNavigation.TabNavigation="Cycle">
+    <Border Background="White" CornerRadius="9" Margin="24" Padding="22,16" MaxWidth="760" MaxHeight="595">
+      <DockPanel>
+        <TextBlock x:Name="DialogTitle" DockPanel.Dock="Top" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,14" TextTrimming="CharacterEllipsis"/>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" LastChildFill="False">
+          <Button x:Name="DeleteServer" Content="{ui:Tr DeleteServer}" Foreground="#A33823" Click="DeleteClick"/>
+          <Button DockPanel.Dock="Right" x:Name="SaveProfile" Margin="0" Content="{ui:Tr Save}" Style="{StaticResource Primary}" Click="SaveProfileClick"/>
+          <Button DockPanel.Dock="Right" x:Name="CloseProfile" Content="{ui:Tr Cancel}" Click="CloseProfileClick"/>
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Bottom" x:Name="DialogNote" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        <TabControl x:Name="ManagerTabs" Padding="0" BorderBrush="#CBD7E5">
+          <TabItem Header="{ui:Tr ConnectionTab}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel Margin="16,0,16,12">
+                <TextBlock Text="{ui:Tr Alias}" Style="{StaticResource Label}"/><TextBox x:Name="ServerName" MaxLength="48"/>
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0">
+              <TextBlock Text="{ui:Tr ServerAddress}" Style="{StaticResource Label}"/><TextBox x:Name="Host"/>
+                  </StackPanel><StackPanel Grid.Column="1">
+              <TextBlock Text="{ui:Tr ServerPort}" Style="{StaticResource Label}"/><TextBox x:Name="ServerPort" Text="7000"/>
+                  </StackPanel>
+                </Grid>
+              <TextBlock Text="{ui:Tr Token}" Style="{StaticResource Label}"/><PasswordBox x:Name="Token"/>
+              <TextBlock x:Name="TokenHint" Text="{ui:Tr Discover}" FontSize="12" TextWrapping="Wrap" Foreground="#576D83" Margin="0,5,0,0"/>
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" x:Name="Tls" Content="{ui:Tr UseTLS}" IsChecked="True" VerticalAlignment="Bottom" Margin="22,0,32,8"/>
+                  <StackPanel>
+              <TextBlock Text="{ui:Tr Protocol}" Style="{StaticResource Label}"/>
+              <ComboBox x:Name="Protocol" Padding="6" SelectedIndex="0"><ComboBoxItem Content="tcp"/><ComboBoxItem Content="kcp"/><ComboBoxItem Content="quic"/><ComboBoxItem Content="websocket"/><ComboBoxItem Content="wss"/></ComboBox>
+                  </StackPanel>
+                </DockPanel>
+                <Expander Header="{ui:Tr Advanced}" Margin="0,12">
+                  <StackPanel>
+                    <TextBlock Text="{ui:Tr Sni}" Style="{StaticResource Label}"/><TextBox x:Name="Sni"/>
+                    <WrapPanel Margin="0,10"><CheckBox x:Name="Mux" Content="{ui:Tr Mux}" ToolTip="tcpMux" Margin="0,0,22,0"/><CheckBox x:Name="TlsFirst" Content="{ui:Tr TlsFirst}" ToolTip="disableCustomTLSFirstByte"/></WrapPanel>
+                    <WrapPanel><TextBlock Text="{ui:Tr Scopes}" Margin="0,0,12,0"/><CheckBox x:Name="Heart" Content="{ui:Tr Heart}" ToolTip="HeartBeats" Margin="0,0,18,0"/><CheckBox x:Name="Work" Content="{ui:Tr Work}" ToolTip="NewWorkConns"/></WrapPanel>
+                  </StackPanel>
+                </Expander>
+                <WrapPanel><Button Click="ImportClick" Content="{ui:Tr Import}"/><Button x:Name="ProbeDraft" Click="TestDraftClick" Content="{ui:Tr TestServer}"/></WrapPanel>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Header="{ui:Tr LocalSettings}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="16,0,16,16">
+              <TextBlock Text="{ui:Tr UniqueName}" Style="{StaticResource Label}"/><TextBox x:Name="MachineName"/>
+              <TextBlock Text="{ui:Tr LocalId}" Style="{StaticResource Label}"/>
+              <TextBox x:Name="IdentityText" IsReadOnly="True" FontFamily="Consolas" FontSize="12" ToolTip="{ui:Tr CopyIdHint}"/>
+          <Border Padding="12,9" Margin="0,12,0,2" Background="#EBF3FF" BorderBrush="#CADDF5" BorderThickness="1" CornerRadius="5">
+            <StackPanel>
+              <CheckBox x:Name="MakeOwner" Content="{ui:Tr MakeOwner}" FontWeight="SemiBold"/>
+              <TextBlock x:Name="RoleInfo" TextWrapping="Wrap" Foreground="#345576"/>
+            </StackPanel>
+          </Border>
+              <TextBlock Text="{ui:Tr StartPort}" Style="{StaticResource Label}"/><TextBox x:Name="StartPort" Text="7001"/>
+              <TextBlock Text="{ui:Tr StartHint}" TextWrapping="Wrap" FontSize="12" Foreground="#576D83" Margin="0,5,0,0"/>
+              <Button x:Name="EditLocal" HorizontalAlignment="Left" Click="EditLocalClick" Margin="0,10"/>
+              <CheckBox x:Name="Publish" Margin="0,5,0,4" Content="{ui:Tr Publish}"/>
+              <Expander Header="{ui:Tr LocalRdp}" Margin="0,12,0,0"><StackPanel>
+                <TextBlock Text="{ui:Tr Target}" Style="{StaticResource Label}"/><TextBox x:Name="Target" Text="3389"/>
+                <TextBlock x:Name="RdpInfo" Margin="0,5" FontSize="12" TextWrapping="Wrap" Foreground="#576D83"/>
+              </StackPanel></Expander>
+            </StackPanel></ScrollViewer>
+          </TabItem>
+          <TabItem x:Name="AdminTab" Header="{ui:Tr AdminTab}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="14,12">
+              <TextBlock x:Name="AdminHint" TextWrapping="Wrap" Foreground="#53677D" Margin="0,0,0,8"/>
+              <DataGrid x:Name="ManagedDevices" MaxHeight="205" IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Single" CanUserAddRows="False" SelectionChanged="ManagedChanged" Background="White" HeadersVisibility="Column" RowHeight="40" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E5EBF2" BorderBrush="#D7E0EB">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="{ui:Tr Computer}" Binding="{Binding Name}" Width="*"/>
+                  <DataGridTextColumn Header="{ui:Tr Role}" Binding="{Binding AdminRole}" Width="150"/>
+                  <DataGridTextColumn Header="{ui:Tr Port}" Binding="{Binding Advertised}" Width="88"/>
+                  <DataGridTemplateColumn Header="{ui:Tr Action}" Width="116"><DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate><Button Content="{Binding ManageLabel}" Click="ManageRow" Padding="4,4" Margin="0" FontSize="12"/></DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                </DataGrid.Columns>
+              </DataGrid>
+              <StackPanel x:Name="DeviceTools" Margin="0,12,0,0">
+          <TextBlock x:Name="DetailTitle" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="SemiBold" Text="{ui:Tr Detail}" Margin="0,0,0,9"/>
+            <CheckBox x:Name="LocalMappingOnly" Content="{ui:Tr MapOnly}" Margin="0,0,0,8" Visibility="Collapsed" Checked="MappingModeChanged" Unchecked="MappingModeChanged"/>
+            <WrapPanel><TextBlock x:Name="PortLabel" Text="{ui:Tr PublishedPort}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <TextBox x:Name="EditPort" Width="74" Margin="0,0,8,0" MaxLength="5" TextChanged="PortChanged"/>
+              <Button x:Name="SavePort" Content="{ui:Tr SavePort}" Click="PortClick" Style="{StaticResource Primary}"/>
+              <Button x:Name="Remove" Content="{ui:Tr Remove}" Click="RemoveClick"/>
+            </WrapPanel><TextBlock x:Name="PortHint" TextWrapping="Wrap" Margin="0,7,0,0" Foreground="#53677D"/>
+          </StackPanel>
+          <Expander x:Name="RemovedSection" Header="{ui:Tr RemovedDevices}" Visibility="Collapsed" Margin="0,8,0,0">
+            <StackPanel Margin="0,8,0,0">
+              <TextBlock x:Name="RemovedHelp" Foreground="#53677D" TextWrapping="Wrap" Margin="0,0,0,6"/>
+              <DataGrid x:Name="RemovedList" AutomationProperties.Name="{ui:Tr RemovedDevices}" AutoGenerateColumns="False" IsReadOnly="True"
+                        CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" HeadersVisibility="Column"
+                        SelectionMode="Single" RowHeight="39" MaxHeight="212" Background="White" BorderBrush="#D7E0EB"
+                        GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E5EBF2">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="{ui:Tr Computer}" Binding="{Binding DisplayName}" Width="*"/>
+                  <DataGridTemplateColumn Header="{ui:Tr DeviceId}" Width="1.1*" SortMemberPath="Id"><DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate><TextBlock Text="{Binding ShortId}" FontFamily="Consolas" ToolTip="{Binding Id}"/></DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                  <DataGridTemplateColumn x:Name="RemovedAction" Header="{ui:Tr Action}" Width="82"><DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate><Button x:Name="ReleaseDevice" Content="{ui:Tr Allow}" Click="AllowClick" Padding="9,3"
+                                          AutomationProperties.Name="{Binding AllowLabel}" HorizontalAlignment="Left"/></DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                </DataGrid.Columns>
+              </DataGrid>
+            </StackPanel>
+          </Expander>
+            </StackPanel></ScrollViewer>
+          </TabItem>
+        </TabControl>
+      </DockPanel>
+    </Border>
+  </Grid>
+  <Border x:Name="ProbePanel" Background="#FFF4F8FF" BorderBrush="#92B7DF" BorderThickness="1" CornerRadius="7" Padding="18,12" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+    <StackPanel Orientation="Horizontal">
+      <TextBlock Text="{ui:Tr Testing}" VerticalAlignment="Center" Margin="0,0,20,0"/>
+      <Button x:Name="CancelProbe" Content="{ui:Tr Cancel}" Click="CancelProbeClick" Margin="0"/>
+    </StackPanel>
+  </Border>
   </Grid>
 </Window>

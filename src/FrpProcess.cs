@@ -28,6 +28,7 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
     private volatile string loginDetail = "";
     internal bool DirectoryActive { get; private set; }
     internal bool Published { get; private set; }
+    internal bool UnexpectedExit { get; private set; }
     internal bool Online { get; private set; }
     internal string Status { get; private set; } = "等待服务器设置";
     internal int Visitor(string name) { lock (visitors) return visitors.GetValueOrDefault(name); }
@@ -41,8 +42,77 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
         }
         throw new IOException("无法分配内部端口。");
     }
+    private string Configuration(ServerOptions server, string id, List<object> proxies, List<object> access, bool probe = false)
+    {
+        var config = new
+        {
+            serverAddr = server.Host,
+            serverPort = server.Port,
+            user = server.Namespace,
+            clientID = id,
+            loginFailExit = probe,
+            auth = new { method = "token", token = server.Token, additionalScopes = server.Scopes ?? [] },
+            transport = new
+            {
+                protocol = server.Protocol,
+                tcpMux = server.TcpMux,
+                tls = new { enable = server.Tls, serverName = server.TlsName, disableCustomTLSFirstByte = server.DisableCustomTlsFirstByte }
+            },
+            log = new { to = "console", level = probe ? "info" : "warn" },
+            webServer = probe ? null : new { addr = "127.0.0.1", port = admin, user = "desklink", password = adminPassword },
+            proxies,
+            visitors = access
+        };
+        return JsonSerializer.Serialize(config, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
+    }
+
+    // A disposable login without a proxy, visitor or admin port. Never persist or
+    // forward raw output: it can contain endpoints and credentials.
+    internal static async Task<Response> Probe(string directory, string exe, ServerOptions server, CancellationToken cancel)
+    {
+        server.Validate();
+        var clock = Stopwatch.StartNew();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        using var frp = new FrpProcess(directory, exe);
+        using var pipe = new FrpConfigPipe(frp.Configuration(server, Guid.NewGuid().ToString("N"), [], [], true));
+        var outcome = new TaskCompletionSource<Response>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Inspect(object sender, DataReceivedEventArgs e)
+        {
+            string line = e.Data ?? "";
+            bool Has(string part) => line.Contains(part, StringComparison.OrdinalIgnoreCase);
+            if (Has("login to server success")) outcome.TrySetResult(new(Port: (int)clock.ElapsedMilliseconds));
+            else if (Has("token in login") || Has("authentication failed") || Has("invalid token"))
+                outcome.TrySetResult(new(false, "FRP 认证失败，请核对服务器令牌"));
+            else if (Has("tls:") || Has("x509:")) outcome.TrySetResult(new(false, "TLS 握手失败，请检查证书和协议。"));
+            else if (Has("dial tcp") || Has("no such host") || Has("connection refused"))
+                outcome.TrySetResult(new(false, "FRP 服务器不可达，请核对地址、端口和网络"));
+        }
+        try
+        {
+            using var process = pipe.Start(path => frp.Start(["-c", path], inspect: Inspect));
+            var exit = process.WaitForExitAsync();
+            try
+            {
+                if (await Task.WhenAny(outcome.Task, exit).WaitAsync(deadline.Token) == exit) await exit;
+                return outcome.Task.IsCompletedSuccessfully ? outcome.Task.Result : new(false, "FRP 登录失败，请检查协议和认证设置。");
+            }
+            finally
+            {
+                try { if (!process.HasExited) process.Kill(); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+                await exit.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return new(false, cancel.IsCancellationRequested ? "已取消连接测试。" : "连接测试超时。");
+        }
+    }
+
     internal async Task Update(LocalState state, string id, int control, int desktop, CancellationToken ct)
     {
+        UnexpectedExit = process is { HasExited: true };
         if (state.Server == null) { Stop(); Status = "等待服务器设置"; return; }
         long assignedRevision = state.Registry.Find(id)?.PortRevision ?? 0;
         bool restartForPort = assignedRevision > 0 && assignedRevision != AppliedPortRevision;
@@ -83,26 +153,7 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
                 access.Add(new { name = "v-" + name, type = "stcp", serverName = name, secretKey = Secret(name), bindAddr = "127.0.0.1", bindPort = port });
             }
         }
-        var config = new
-        {
-            serverAddr = server.Host,
-            serverPort = server.Port,
-            user = server.Namespace,
-            clientID = id,
-            loginFailExit = false,
-            auth = new { method = "token", token = server.Token, additionalScopes = server.Scopes ?? [] },
-            transport = new
-            {
-                protocol = server.Protocol,
-                tcpMux = server.TcpMux,
-                tls = new { enable = server.Tls, serverName = server.TlsName, disableCustomTLSFirstByte = server.DisableCustomTlsFirstByte }
-            },
-            log = new { to = "console", level = "warn" },
-            webServer = new { addr = "127.0.0.1", port = admin, user = "desklink", password = adminPassword },
-            proxies,
-            visitors = access
-        };
-        string json = JsonSerializer.Serialize(config), serverKey = JsonSerializer.Serialize(server);
+        string json = Configuration(server, id, proxies, access), serverKey = JsonSerializer.Serialize(server);
         try
         {
             if (restartForPort || applied != json || process is not { HasExited: false })
@@ -157,7 +208,7 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes("desklink:" + adminPassword)));
         return http.GetAsync($"http://127.0.0.1:{admin}/api/{path}", ct);
     }
-    private Process Start(string[] args, bool readStatus = false)
+    private Process Start(string[] args, bool readStatus = false, DataReceivedEventHandler? inspect = null)
     {
         var info = new ProcessStartInfo(binary) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string a in args) info.ArgumentList.Add(a);
@@ -165,6 +216,7 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
         try
         {
             children.Attach(p);
+            if (inspect != null) { p.OutputDataReceived += inspect; p.ErrorDataReceived += inspect; }
             if (readStatus) { p.OutputDataReceived += ReadStatus; p.ErrorDataReceived += ReadStatus; }
             p.BeginOutputReadLine(); p.BeginErrorReadLine(); return p;
         }

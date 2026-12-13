@@ -14,7 +14,9 @@ public partial class MainWindow
     private Task? installTask;
     private UpdateRelease? available;
     private UpdateProgress? updateProgress;
-    private bool checking, offerFull, fullViaGroup;
+    private bool checking;
+    private sealed record UpdateOffer(Func<string> Reason, bool Full, bool ViaGroup);
+    private UpdateOffer? pendingOffer;
     private string? updateFeedback;
 
     private void StartUpdates(bool continueMigration = false)
@@ -61,7 +63,7 @@ public partial class MainWindow
             if (manual && !token.IsCancellationRequested)
             {
                 updateFeedback = "UpdateOffline";
-                if (via == null) OfferHelp(Ui.L("UpdateLookupFailed"));
+                if (via == null) OfferHelp(() => Ui.L("UpdateLookupFailed"));
                 else ShowNotice(Ui.L("UpdatePeerFailed"), true);
             }
             return false;
@@ -73,38 +75,42 @@ public partial class MainWindow
         }
     }
 
-    internal void OfferHelp(string message)
+    internal void OfferHelp(Func<string> message)
     {
-        offerFull = false;
-        var peers = UpdateFeed.Helpers(agent);
-        ShowNotice(peers.Length > 0 ? message : message + " " + Ui.L("AssistMissing"), true);
-        if (peers.Length == 0)
+        if (UpdateFeed.Helpers(agent).Length > 0) ShowOffer(new(message, false, true));
+        else ShowOffer(new(() => message() + " " + Ui.L("AssistMissing"), true, false));
+    }
+
+    private void ShowOffer(UpdateOffer offer)
+    {
+        if (offer.Full && available?.Index == null) { ShowNotice(offer.Reason(), true); return; }
+        pendingOffer = offer;
+        RenderOffer(offer);
+        AssistPanel.Visibility = Visibility.Visible;
+        CancelAssist.Focus();
+    }
+
+    // Language changes must not dismiss the question or initiate another request.
+    private void RenderOffer(UpdateOffer offer)
+    {
+        Notice.Foreground = Brushes.SaddleBrown;
+        Notice.Text = offer.Reason();
+        if (offer.Full && available?.Index is { } index)
         {
-            if (available?.Index != null) OfferFull(false);
+            AssistPrompt.Text = Ui.L("FullPrompt", index.Version, Math.Ceiling(index.Full.Size / 1048576d));
+            AssistDetail.Text = Ui.L(offer.ViaGroup ? "FullGroup" : "FullHint");
+            RequestAssist.Content = Ui.L("FullButton");
             return;
         }
         bool check = available == null;
         AssistPrompt.Text = check ? Ui.L("AssistCheck") : Ui.L("AssistUpdate", available!.Version);
         AssistDetail.Text = Ui.L(check ? "AssistCheckHint" : "AssistUpdateHint");
         RequestAssist.Content = Ui.L(check ? "AssistCheckButton" : "AssistUpdateButton");
-        AssistPanel.Visibility = Visibility.Visible;
-        CancelAssist.Focus();
-    }
-
-    private void OfferFull(bool viaGroup)
-    {
-        if (available?.Index is not { } index) return;
-        offerFull = true;
-        fullViaGroup = viaGroup;
-        AssistPrompt.Text = Ui.L("FullPrompt", index.Version, Math.Ceiling(index.Full.Size / 1048576d));
-        AssistDetail.Text = Ui.L(viaGroup ? "FullGroup" : "FullHint");
-        RequestAssist.Content = Ui.L("FullButton");
-        AssistPanel.Visibility = Visibility.Visible;
-        CancelAssist.Focus();
     }
 
     private void CancelAssistClick(object sender, RoutedEventArgs e)
     {
+        pendingOffer = null;
         AssistPanel.Visibility = Visibility.Collapsed;
         UpdateButton.Focus();
     }
@@ -112,10 +118,9 @@ public partial class MainWindow
     private async void RequestAssistClick(object sender, RoutedEventArgs e)
     {
         if (exiting || busy || checking || download != null || !AssistPanel.IsVisible) return;
-        if (offerFull && available != null)
+        if (pendingOffer is { Full: true } offer && available != null)
         {
-            offerFull = false;
-            await StartUpdate(fullViaGroup ? new UpdateFeed(group: agent) : updateFeed!, available, fullViaGroup, true);
+            await StartUpdate(offer.ViaGroup ? new UpdateFeed(group: agent) : updateFeed!, available, offer.ViaGroup, true);
             return;
         }
         if (UpdateFeed.Helpers(agent).Length == 0)
@@ -186,15 +191,12 @@ public partial class MainWindow
             if (full && error is DownloadFailed or OperationCanceledException)
                 ShowNotice(Ui.L("UpdateFailed"), true);
             else if (assisted && error is DownloadFailed or OperationCanceledException)
-            {
-                ShowNotice(Ui.L("UpdatePeerFailed"), true);
-                OfferFull(true);
-            }
+                ShowOffer(new(() => Ui.L("UpdatePeerFailed"), true, true));
             else if (error is DownloadFailed failed)
-                OfferHelp(string.Join(" · ", failed.Failures.Select(f =>
+                OfferHelp(() => string.Join(" · ", failed.Failures.Select(f =>
                     $"{SourceName(f.Key)}  {FailureText(f.Value)}")));
             else if (error is OperationCanceledException && updateProgress?.Step is UpdateStep.Measuring or UpdateStep.Downloading)
-                OfferHelp(Ui.L("UpdateTimeout"));
+                OfferHelp(() => Ui.L("UpdateTimeout"));
             else ShowNotice(error switch
             {
                 UnauthorizedAccessException => Ui.L("UpdateReadOnly"),
@@ -257,7 +259,23 @@ public partial class MainWindow
             UpdateButton.IsEnabled = true;
         }
         ShowNotice(Ui.L(checkBoot ? "UpdateBootFailed" : restored ? "UpdateRestored" : "UpdateComplete", UpdateFeed.Current), restored);
-        await UpdateInstall.Acknowledge(id);
+        try
+        {
+            if (agent is ProfileManager local) local.CommitUpgrade(UpdateInstall.Acknowledge);
+            else UpdateInstall.Acknowledge();
+        }
+        catch (Exception)
+        {
+            await Exit(updating: true);
+            return;
+        }
+        if (agent is ProfileManager manager && runtime.Autostart)
+        {
+            try { await Task.Run(manager.RefreshUserArchive); }
+            catch (Exception error) { ShowNotice(Ui.Error(error), true); }
+        }
+        Shell.IsEnabled = true;
+        await UpdateInstall.CleanAfterUpdate(id);
         if (!exiting) StartUpdates(!restored && UpdateFeed.Current == new Version(1, 7, 5));
     }
 

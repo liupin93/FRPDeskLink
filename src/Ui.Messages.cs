@@ -7,6 +7,22 @@ internal sealed partial class Ui
     // Translate only at the display boundary, never the data used for decisions.
     private static readonly Dictionary<string, string> Messages = new(StringComparer.Ordinal)
     {
+        ["TLS 握手失败，请检查证书和协议。"] = "TLS handshake failed. Check the certificate and protocol.",
+        ["FRP 登录失败，请检查协议和认证设置。"] = "FRP login failed. Check the protocol and authentication settings.",
+        ["已取消连接测试。"] = "Connection test cancelled.",
+        ["连接测试超时。"] = "Connection test timed out.",
+        ["服务器启动失败，已恢复之前的选择。"] = "Startup failed. Your previous server selection has been restored.",
+        ["日志保留天数须为 1 至 99。"] = "Keep logs for 1 to 99 days.",
+        ["已停用"] = "Disabled",
+        ["未启用服务器"] = "No active server",
+        ["当前服务器已变化，请重新操作。"] = "The active server changed. Please try again.",
+        ["未找到服务器。"] = "Server not found.",
+        ["请先停用服务器。"] = "Disable this server first.",
+        ["服务器操作失败，请检查配置和数据目录。"] = "Server operation failed. Check your configuration and data folder.",
+        ["地址或端口已变更，请重新输入认证令牌。"] = "Address or port changed. Enter the token again.",
+        ["请重新测试服务器连接。"] = "Test this connection again.",
+        ["请填写唯一的服务器名称，最多 48 个字符。"] = "Enter a unique server name up to 48 characters.",
+        ["当前会话已变化，请重新确认。"] = "Active sessions changed. Confirm again.",
         ["等待连接"] = "Waiting for a connection",
         ["等待主控上线"] = "Waiting for controller",
         ["名单暂不可用，保留上次设备"] = "Device list unavailable. Showing saved devices.",
@@ -20,7 +36,6 @@ internal sealed partial class Ui
         ["请先设置服务器。"] = "Configure a server first.",
         ["设备未获准连接。"] = "This device is not authorized to connect.",
         ["此设备已被移除。"] = "This device was removed.",
-        ["机器名已被使用，请在设置中修改。"] = "That device name is taken. Change it in Settings.",
         ["同名设备仍在线或刚刚连接，请稍候或修改机器名。"] = "A device with this name was recently active. Wait or change the name.",
         ["同名设备已被移除，请先在主控解除。"] = "A device with this name was removed. Allow it on the controller first.",
         [Agent.RejoinRequested] = "Review the device with this name on the controller to confirm registration.",
@@ -148,6 +163,7 @@ internal sealed partial class Ui
     // A peer or worker can send text in another language or raw exception details.
     private static string? KnownMessage(string value)
     {
+        if (value == Agent.DuplicateName) return L("DuplicateName");
         if (Messages.TryGetValue(value, out var translated)) return English ? translated : value;
         if (value == "本机已被移除，等待主控重新允许。") return L("RoleRemoved");
         const string prefix = "新服务器未通过登录验证。", suffix = "。原设置已保留。";

@@ -68,6 +68,34 @@ internal static partial class Checks
             string text = lost.HoverText();
             Must(text.Length <= 127 && text.Contains(lost.Role) && text.Contains(lost.Label) && text.EndsWith(lost.Count) &&
                 string.Concat(text.EnumerateRunes()) == text, "long Unicode tray identity preserves status and count " + choice);
+            var id = Guid.NewGuid();
+            var profile = new ProfileSummary(id, "Lab", local.Id, view.Server!, view.Settings, true, 1);
+            var active = view with { Profiles = [profile], ActiveId = id };
+            var helper = TrayStatus.From(active with { Assisting = ["OFFICE-B"] });
+            Must(helper.HoverText().Contains(Ui.L("TrayHelping")) && !helper.HoverText().Contains("OFFICE-B") &&
+                helper.Assistance.Contains("OFFICE-B"), "tray hover indicates assistance without listing peers " + choice);
+            var idle = active with { ActiveId = Guid.Empty, Server = null, Devices = [], Network = "已停用" };
+            var empty = TrayStatus.From(idle with { Profiles = [] });
+            var stopped = TrayStatus.From(idle);
+            Must(empty.Label == Ui.L("NoServers") && empty.HoverText().Contains(Ui.L("TrayAddServer")) &&
+                stopped.Label == Ui.Message("未启用服务器") && stopped.HoverText().Contains(Ui.L("GoServers")) &&
+                stopped.Count == "" && !stopped.HoverText().Contains("Lab") && !empty.HoverText().Contains(Ui.L("OtherOnline")),
+                "tray distinguishes first use from all servers disabled " + choice);
+            var controller = TrayStatus.From(active with { Directory = "主控登记入口未就绪，请检查是否已有主控在线" });
+            var sync = TrayStatus.From(active with { Owner = false, Directory = "设备名单同步中断，正在重试" });
+            Must(controller.Connection.Tone == ConnectionTone.Failed && controller.Label == Ui.L("ControllerFailed") &&
+                controller.HoverText().Contains(controller.Label) && sync.Connection.Tone == ConnectionTone.Warning &&
+                sync.Label == Ui.L("TraySync") && sync.Detail == Ui.Message("设备名单同步中断，正在重试"),
+                "controller registration failure differs from interrupted roster sync " + choice);
+            var longNames = TrayStatus.From(active with { Profiles = [profile with { Alias = string.Concat(Enumerable.Repeat("🌏", 24)) }],
+                Settings = new(lost.Name) });
+            string hover = longNames.HoverText();
+            Must(hover.Length <= 127 && hover.Contains("🌏") && hover.Contains("💻") &&
+                hover.Contains(longNames.Role) && hover.EndsWith(longNames.Count) && string.Concat(hover.EnumerateRunes()) == hover,
+                "tray keeps both names and role within the tooltip limit " + choice);
+            var custom = active with { Profiles = [profile with { Alias = "默认服务器" }] };
+            Must(TrayStatus.From(custom).ServerName == "默认服务器" && Ui.Message(Agent.DuplicateName).Contains(
+                Ui.English ? "Servers → Manage → This PC" : "服务器 → 管理 → 本机设置"), "custom aliases and legacy conflict guidance " + choice);
         }
     }
 
@@ -81,7 +109,8 @@ internal static partial class Checks
         foreach (var (key, (zh, en)) in labels)
             if (!Han(zh) || Han(en) || string.IsNullOrWhiteSpace(en) || Slots(zh) != Slots(en))
                 throw new Exception("Missing translation or inconsistent placeholders: " + key);
-        Must(Enum.GetNames<ClientError>().Concat(Enum.GetNames<UpdateStep>()).All(labels.ContainsKey),
+        Must(Enum.GetNames<ClientError>().Concat(Enum.GetNames<UpdateStep>())
+            .Concat(Enum.GetNames<Severity>()).Concat(Enum.GetNames<EventCode>().Select(x => "Event" + x)).All(labels.ContainsKey),
             $"{labels.Count} bilingual resources, error codes and update steps");
         Must(messages.All(p => Han(p.Key) && !Han(p.Value) && p.Value.Length > 0 && Ui.Message(p.Key) == p.Value),
             $"{messages.Count} translated agent and legacy messages");
