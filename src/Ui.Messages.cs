@@ -85,7 +85,7 @@ internal sealed partial class Ui
         ["后台程序文件未通过校验，请使用完整的正式发布包。"] = "The background program failed verification. Use the complete release package.",
         ["需要管理员权限。"] = "Administrator privileges are required.",
         ["已有不属于本程序的同名任务，已保留。"] = "Another task has the same name. It was left unchanged.",
-        ["请从单文件正式发布包启用开机任务。"] = "Enable Start at boot from the single-file release package.",
+        ["请从正式发布包启用开机任务。"] = "Enable Start at boot from the official release package.",
         ["请将随包的 frpc.exe 与 FRPDeskLink.exe 放在同一目录。"] = "Place the supplied frpc.exe next to FRPDeskLink.exe.",
         ["开机数据缺失，已保留原设备，请检查本机数据目录。"] = "Boot data is missing. Your original device is preserved. Check the local data folder.",
         ["开机任务运行中，已接入后台连接。"] = "The boot task is running. The tray is using the existing connection.",

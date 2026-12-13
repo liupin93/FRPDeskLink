@@ -23,7 +23,7 @@ internal static partial class Checks
     {
         var storage = new Storage(root);
         var state = storage.Load();
-        using var cert = new System.Security.Cryptography.X509Certificates.X509Certificate2(state.Identity);
+        using var cert = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(state.Identity, null);
         string id = Values.Id(cert), member = new('a', 64), removed = new('b', 64);
         state = state with
         {
@@ -77,6 +77,14 @@ internal static partial class Checks
             !definition.Settings.StopIfGoingOnBatteries && definition.Settings.MultipleInstances == 2 &&
             definition.Actions.Item(1).Path == Path.Combine(BootTask.DirectoryFor(sid), "BootHost.exe") &&
             definition.Actions.Item(1).Arguments == "--background " + sid.Value, "Windows Task Scheduler accepts fixed LocalService boot host in memory");
+        dynamic split = BootTask.Definition((object)service, sid, BootTask.DirectoryFor(sid), split: true);
+        service.GetFolder(@"\").RegisterTaskDefinition("FRPDeskLink-Validation-" + Guid.NewGuid().ToString("N"),
+            split, 1, BootProfile.LocalService.Value, null, 5, null);
+        Must(split.RegistrationInfo.Source == "FRPDeskLink.Boot.v3" &&
+            split.Triggers.Item(1).Type == 8 && split.Principal.LogonType == 5 &&
+            split.Actions.Item(1).Path == Path.Combine(BootTask.DirectoryFor(sid), ComponentBoot.Host) &&
+            split.Actions.Item(1).Arguments == "--background " + sid.Value,
+            "Windows validates the v3 Native AOT startup host without registering it");
         string startup = @"Software\FRPDeskLink-Checks-" + Guid.NewGuid().ToString("N");
         string data = Path.Combine(root, "owner");
         string exe = Path.Combine(workspace, "frp", "frpc.exe");

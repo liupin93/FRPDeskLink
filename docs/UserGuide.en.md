@@ -39,7 +39,9 @@ The controller can also share its desktop with registered PCs. **Online · Share
 
 ## Upgrade an existing installation
 
-Starting with 1.7.2, third-party notices are in `licenses`. For manual downloads, choose the ZIP with `v` before the version. The built-in updater in 1.7.0 and 1.7.1 installs 1.7.2 first, then the new app checks for later releases.
+For a new installation, download the full ZIP linked on the home page. Keep `dotnet`, `frpc.exe`, `tools`, `release.json` and the license files beside the app. Hover over the version in **About** to see the installed .NET and frpc versions.
+
+Versions 1.7.0 and 1.7.1 go through 1.7.2 first. Versions 1.7.2–1.7.4 download the 1.7.5 bridge. After restarting, the bridge checks for the component release and continues migration when available. The first migration downloads a private .NET 10 Desktop runtime and can restart the app twice. If interrupted, retry from the version button in 1.7.5.
 
 After a successful update or on first launch after a manual upgrade, the app moves the four notices, removes identical duplicates and deletes the old `许可证` folder once empty. It retries locked files on the next launch. It leaves unrelated files, subfolders and conflicting copies in place.
 
@@ -48,29 +50,31 @@ After a successful update or on first launch after a manual upgrade, the app mov
 **Upgrading from 1.6.0 or 1.6.1** can still trigger an approval prompt after the connection closes. For PCs with Start at boot enabled, follow the manual steps below with local access or a separate connection.
 
 1. The tray app checks the [GitHub folder](https://github.com/liupin93/FRPDeskLink/tree/main/dist) and [Gitee folder](https://gitee.com/liup666/FRPDeskLink/tree/main/dist) at startup and every six hours. If neither responds, it retries after 15 minutes. Click the current version at the bottom left to check manually. These requests do not include your FRP server settings.
-2. A blue **New version** button appears when an upgrade is available. **Update & restart** starts the update immediately. The app times a sample of up to 256 KiB from each matching archive and uses the faster source. If a host requires sign-in or the download fails, the app tries another eligible source. Connections stay active during the transfer and verification. Click again to cancel before installation.
-3. Migrating an old boot task requests administrator approval once before disconnecting. Canceling leaves the existing app and connection running. The fixed `BootHost.exe` verifies future workers without prompting during routine updates.
+2. Click **New version** to begin. Only a new app release triggers component checks. The updater skips downloads and speed tests for unchanged, intact .NET and frpc installations. Small packages download directly. Larger downloads favor faster sources. Skipping releases downloads only the required target components. Click again to cancel during download.
+3. Migrating an old boot task requests administrator approval once before disconnecting. Canceling leaves the existing app and connection running. The fixed `BootHost3.exe` verifies future workers without prompting during routine updates.
 4. **Remote Desktop connections through this PC will disconnect during the switch.** Save your work first. If the PC was online, the new client waits about 45 seconds for FRP to reconnect. On failure the updater attempts to restore the previous version. Reconnect Remote Desktop when the PC is online.
 5. Verify the version at the bottom left. Your server settings, language, identity, ports and removal history stay in the user profile. If manual recovery is required, retain the `.FRPDeskLink-update-*` backup folder in the application directory and extract the full release. Keep your local data.
 
-The client checks the Git blob ID, the release signature in the ZIP comment, the file inventory, the app version and the pinned frpc SHA-256. For differing blob IDs on the same version, GitHub takes precedence. Missing signatures and modified packages are rejected. This signature is for the in-app updater. Windows can still display an unknown publisher during initial approval. The app does not sign in to either download host.
+The updater verifies the signatures of `latest.json` and `release.json`, versions, ZIP Git blob IDs and SHA-256 hashes, then checks each file. It rejects component downgrades and failed verification. Windows may still show an unknown publisher on initial approval. The app does not sign in to download hosts.
+
+If a damaged runtime prevents startup, close the app and run `tools\Maintenance.exe`. Confirm to repair damaged or missing .NET or frpc files using the exact version in the signed local inventory. After a component download fails, the updater can offer the full ZIP. If the inventory or repair tool is damaged, download the full ZIP from the project home page and follow the manual upgrade steps.
 
 ### Download recovery, Windows proxy and group assistance
 
-**Both the requesting PC and the helper must already run 1.7.4 or later.** If an older client cannot download 1.7.4, transfer the complete ZIP from another PC and follow the manual upgrade steps below.
+**Component downloads require version 1.7.5 or later on both PCs.** Version 1.7.4 can still request the bridge using the original protocol.
 
 1. **Retry on this PC first.** Starting in 1.7.4, each version check and download reads the current Windows user's system proxy settings. Retry after changing the proxy. The updater compares GitHub Raw, the GitHub API and eligible Gitee mirrors. It skips sources that require sign-in. A slow sample can still qualify for a regular download.
 2. **Confirm on the requesting PC.** Scheduled checks retry locally. If a manual check fails, **Check via group** only retrieves release information. Starting the update still tries this PC's own connection first. **Update via group** appears only after local sources fail and a compatible PC is online. Canceling sends no request to the group. The next retry starts locally.
 3. **The app picks a helper.** It asks up to three online PCs at a time for release details. The controller and ordinary clients can both help. Within each batch, the quickest response with a matching version and Git blob ID wins. Only one PC relays the package at a time. If it fails, the app tries another. Hover over the download button to see the helper's name.
 4. **The helper needs no approval.** It streams the official ZIP on demand, using download and upload bandwidth. The main window and tray panel show a temporary status. The helper does not cache the ZIP, install it or restart. Canceling, disconnecting or receiving a membership revocation stops the relay. Before sign-in, the boot task uses its own network settings. Once the tray connects, the helper uses the signed-in user's Windows proxy.
-5. **Only the requester saves progress and verifies the package.** An interrupted transfer may leave `update.partial` in the local data folder. A retry resumes only the same Git blob and starts over if the source ignores range requests. Completing the transfer or clearing local data removes this file. A failed signature or package check leaves the current version in place. Save your remote work before installation.
+5. **Only the requester saves progress and verifies the package.** An interrupted transfer may leave per-component `update.partial.*` and verified `update.ready.*` files in the local data folder. A retry resumes only the same Git blob and starts over if the source ignores range requests. Completing the transfer or clearing local data removes this file. A failed signature or package check leaves the current version in place. Save your remote work before installation.
 
 ### First migration or manual upgrade
 
 Exiting interrupts sessions forwarded by this PC. Upgrade while you have local access. Keep the current data folder.
 
 1. If a boot task is enabled, turn off **Start at boot** in the old version and save. The task uses a separate copy of the program. Replacing the extracted files alone leaves that copy unchanged.
-2. Exit the old version from the tray. Extract the full new release into the original program folder. Open it as the same Windows user.
+2. Exit the old version from the tray. Extract the full ZIP into an empty folder to avoid mixing runtime versions. Open it as the same Windows user.
 3. Verify the device name, controller and ports. Enable **Start at boot** again and save if you want the new version to run before sign-in.
 
 Since version 1.4, the app converts older `device.dat` files before use. It validates the original identity, device list and ports, writes a temporary file and reads it back before replacing the original. A rotating backup holds the previous file. If decryption or validation fails, or the file comes from a newer unsupported version, startup stops and leaves it intact. Keep the data for diagnosis.

@@ -105,12 +105,12 @@ public partial class MainWindow : Window
         Assisting.Text = status.Assistance;
         TrayPanel.UpdateStatus(status);
     }
-    internal void Start()
+    internal void Start(bool awaitingUpdate = false)
     {
         Refresh(true); clock.Start();
         Navigate(data.Server == null ? SettingsPage : DevicesPage);
         if (runtime.LegacyWorker) ShowNotice(Ui.L("LegacyWorker"), true);
-        StartUpdates();
+        if (!awaitingUpdate) StartUpdates();
     }
     internal void Restore() { TrayPanel.Hide(); Show(); WindowState = WindowState.Normal; Activate(); }
     private void OnClosing(object? sender, CancelEventArgs e) { if (exiting) return; e.Cancel = true; Hide(); }

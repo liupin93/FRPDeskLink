@@ -8,8 +8,9 @@ namespace DeskLink;
 internal sealed class BootHost(string installation, BootProfile profile, Version baseline)
 {
     internal const string Cache = "Workers";
+    internal const string LegacyInbox = "startup.bin";
     private readonly string directory = Path.Combine(installation, Cache);
-    private readonly string inbox = Path.Combine(profile.Root, BootDelivery.FileName);
+    private readonly string inbox = Path.Combine(profile.Root, LegacyInbox);
     private string Active => Path.Combine(directory, "active");
     private string Slot(byte index) => Path.Combine(directory, index == 0 ? "A.exe" : "B.exe");
     private sealed record Entry(byte Index, ReleaseProof Proof);

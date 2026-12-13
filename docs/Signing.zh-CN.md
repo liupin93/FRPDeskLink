@@ -24,6 +24,11 @@ pwsh -NoProfile -File .\tools\ReleaseKey.ps1 -Action Check
 
 ## 构建
 
-确认提交内容和版本后执行 `pwsh -NoProfile -File .\build.ps1 -SignRelease`。签名绑定版本、主程序 SHA-256 和原始 ZIP 的 SHA-256。解压后的程序不会包含发布私钥。保留 ZIP 原样，将同一文件同步到各发布源。重新压缩会使验签失败。
+在 Windows x64 安装 .NET 10 SDK 或更新的兼容 SDK、Visual Studio C++ 桌面开发工具和 Windows SDK。用 PowerShell 7.5+ 执行 `pwsh -NoProfile -File .\build.ps1 -SignRelease`。可加 `-Preview` 在独立的 `.work/preview/dist` 目录演练签名发布。预览包也带正式签名，请妥善管理。
+
+- 增加主程序三段版本号。构建时读取微软的 10.0 稳定补丁元数据，校验官方运行库 ZIP 的 SHA-512。frpc 由本地 `frp/frpc.exe -v` 提供版本号，请自行核实输入来源。
+- 每个依赖版本对应唯一的 ZIP。版本不变时保留原件，禁止覆盖同名正式包。客户端通过内置公钥校验 ECDSA P-256 签名，`latest.json` 绑定所有分包和完整包的版本、路径、字节数、Git 文件标识和 SHA-256，`release.json` 绑定安装文件及依赖信息。签名范围为 `FRPDeskLink/v2`、一个换行和追加签名字段前的 UTF-8 JSON 原文。
+- 运行 `components`、`update`、`update-network` 和 `update-group` 检查。镜像必须复制同一套正式包及清单，避免重新打包。仅将通过核对的 ZIP 和最新索引加入分发清单。私钥与备份密码不随包发布。
+- `-Bridge` 仅用于首次制作 1.7.5 过渡版，要求原版 frpc 0.68.1。过渡版使用旧版的 7 文件格式及 FDL1 ZIP 注释签名。后续保留此包，不重复生成。
 
 `Initialize` 仅用于尚无密钥和公钥的全新发布渠道，会拒绝覆盖已有文件。已有渠道请使用原密钥。更换公钥需要单独设计迁移流程。

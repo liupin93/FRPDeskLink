@@ -9,7 +9,9 @@ internal static partial class Checks
     private static async Task<int> Handoff(string workspace, string root, string oldApp, bool outage)
     {
         if (Directory.Exists(root)) throw new IOException("Use a fresh test directory.");
-        if (Mutex.TryOpenExisting(@"Local\FRPDeskLink.UI." + BootProfile.User.Value, out var mutex))
+        var original = Path.Combine(oldApp, UpdatePackage.Client);
+        bool split = FileVersionInfo.GetVersionInfo(original).FileVersion == "1.7.5.0";
+        if (!split && Mutex.TryOpenExisting(@"Local\FRPDeskLink.UI." + BootProfile.User.Value, out var mutex))
         {
             mutex.Dispose();
             throw new IOException("An existing UI is running.");
@@ -31,8 +33,8 @@ internal static partial class Checks
         string settings = Path.Combine(root, "frps.toml");
         File.WriteAllText(settings, $"bindAddr=\"127.0.0.1\"\nbindPort={port}\nauth.token=\"{token}\"\n");
         var id = Guid.NewGuid();
-        var package = new UpdatePackage(root, id);
-        var original = Path.Combine(oldApp, UpdatePackage.Client);
+        var package = new LegacyPackage(root, id);
+        var targetVersion = split ? UpdateFeed.Current : BridgeVersion;
         bool legacy = Directory.Exists(Path.Combine(oldApp, "许可证"));
         string sourceNotices = legacy ? "许可证" : "licenses";
         if (legacy && UpdateFeed.Current != new Version(1, 7, 2))
@@ -46,10 +48,24 @@ internal static partial class Checks
         File.Copy(original, package.Installed);
         File.Copy(Path.Combine(workspace, "frp", "frpc.exe"), Path.Combine(root, "frpc.exe"));
         package.Create();
-        File.Copy(original, package.Helper);
-        string archive = legacy ? "FRPDeskLink-1.7.2-win-x64.zip" : UpdateRelease.ArchiveName(UpdateFeed.Current);
-        File.Copy(Path.Combine(workspace, "dist", archive), package.Archive);
-        string hash = Blob(File.OpenRead(package.Archive));
+        string executable, hash;
+        if (split)
+        {
+            using var web = new System.Net.Http.HttpClient(new ComponentServer(Dist(workspace)));
+            var feed = new UpdateFeed(web);
+            var target = await feed.LatestComponents(BridgeVersion, CancellationToken.None) ?? throw new InvalidOperationException();
+            await feed.PrepareComponents(target, root, package.Stage, BridgeVersion, new Status(), CancellationToken.None, root, false);
+            executable = Path.Combine(package.Stage, "Maintenance.exe");
+            File.Copy(Path.Combine(package.Stage, "new", InstalledRelease.Tool), executable);
+            hash = target.Index!.InstallHash;
+        }
+        else
+        {
+            executable = package.Helper;
+            File.Copy(original, executable);
+            File.Copy(Path.Combine(Dist(workspace), UpdateRelease.ArchiveName(targetVersion)), package.Archive);
+            hash = Blob(File.OpenRead(package.Archive));
+        }
 
         Process Launch(string exe, bool pipe, params string[] args)
         {
@@ -81,7 +97,7 @@ internal static partial class Checks
                 catch (IOException) { return true; }
             }
             await Wait("isolated old desktop holds boot profile", Running);
-            helper = Launch(package.Helper, true, "--apply-update", parent.Id.ToString(), UpdateFeed.Current.ToString(), hash);
+            helper = Launch(executable, true, "--apply-update", parent.Id.ToString(), split ? id.ToString("N") : targetVersion.ToString(), hash);
             async Task<string?> Reply() => await helper.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(25));
             Must(await Reply() == "ready", "real helper verifies signed archive before requesting exit");
             await helper.StandardInput.WriteLineAsync("prepare-boot");
@@ -93,9 +109,9 @@ internal static partial class Checks
             if (!helper.WaitForExit(110000)) throw new TimeoutException("helper did not finish");
             Must(helper.ExitCode == (outage ? 4 : 0), "helper exits with expected status " + helper.ExitCode);
             await Wait("new or restored desktop acknowledges startup", () => Running() && !Directory.Exists(package.Stage));
-            Must(FileVersionInfo.GetVersionInfo(package.Installed).FileVersion == FileVersionInfo.GetVersionInfo(
-                outage ? original : Path.Combine(workspace, "dist", $"FRPDeskLink-{UpdateFeed.Current}-win-x64", UpdatePackage.Client)).FileVersion &&
-                File.Exists(new BootDelivery(profile).Current) != outage,
+            Must(FileVersionInfo.GetVersionInfo(package.Installed).FileVersion == (outage ?
+                FileVersionInfo.GetVersionInfo(original).FileVersion : targetVersion + ".0") &&
+                File.Exists(Path.Combine(profile.Root, split ? ComponentBoot.Inbox : BootDelivery.FileName)) != outage,
                 outage ? "outage restores desktop and previous boot state without user input" : "online update activates desktop and boot payload without further approval");
             if (legacy)
             {

@@ -6,16 +6,19 @@ using System.Text.Json;
 
 namespace DeskLink;
 
-internal record UpdateQuery(string? Blob = null, long Offset = 0);
-internal record UpdateHeader(Version Version, string Blob, long? Size, long Offset = 0);
+internal record UpdateQuery(string? Blob = null, long Offset = 0, string? Kind = null);
+internal record UpdateHeader(Version Version, string Blob, long? Size, long Offset = 0, byte[]? Catalog = null);
 internal delegate Task<UpdateStream> UpdateFetcher(UpdateQuery request, CancellationToken token);
 
 internal static class UpdateWire
 {
-    internal const string Operation = "update-v1";
+    internal const string Operation = "update-v1", Components = "update-v2";
+    internal static string Method(UpdateQuery query) => query.Kind == null ? Operation : Components;
 
     internal static void Validate(UpdateQuery request)
     {
+        if (request.Kind != null && (request.Blob == null ? request.Kind != "catalog" :
+            request.Kind is not ("client" or "runtime" or "frpc" or "full"))) throw new InvalidDataException();
         if (request.Blob == null ? request.Offset != 0 : request.Blob.Length != 40 ||
             !request.Blob.All(Uri.IsHexDigit) || request.Offset is < 0 or >= UpdateFeed.MaxArchive)
             throw new InvalidDataException();
@@ -29,6 +32,13 @@ internal static class UpdateWire
             || reply.Size is <= 0 or > UpdateFeed.MaxArchive || reply.Offset != 0 && reply.Offset != request.Offset
             || request.Blob != null && (reply.Blob != request.Blob || reply.Size == null || reply.Size <= reply.Offset))
             throw new InvalidDataException();
+        if (request.Kind == "catalog")
+        {
+            if (reply.Catalog is not { Length: > 0 and <= 16384 } data) throw new InvalidDataException();
+            var index = ReleaseIndex.Read(data);
+            if (index.Version != reply.Version || index.Client.Blob != reply.Blob || index.Client.Size != reply.Size)
+                throw new InvalidDataException();
+        }
         return new(reply, request.Blob == null ? Stream.Null : link, close);
     }
 
@@ -73,7 +83,7 @@ internal sealed partial class Agent
     private readonly UpdateFetcher fetchUpdate;
     private readonly Dictionary<string, bool> helping = [];
 
-    private async Task AssistUpdate(string id, ServerOptions server, Stream link)
+    private async Task AssistUpdate(string id, ServerOptions server, Stream link, string method)
     {
         CancellationTokenSource session;
         lock (gate)
@@ -88,6 +98,7 @@ internal sealed partial class Agent
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(5));
             var request = await Frames.Read<UpdateQuery>(link, timeout.Token).ConfigureAwait(false);
+            if (UpdateWire.Method(request) != method) return;
             if (request.Blob != null) lock (gate) helping[id] = true;
             await UpdateWire.Send(link, request, fetchUpdate, session.Token).ConfigureAwait(false);
         }
@@ -120,7 +131,7 @@ internal sealed partial class Agent
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, session.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
-            link = await Open(FrpProcess.Node(id), id, UpdateWire.Operation, null, timeout.Token).ConfigureAwait(false);
+            link = await Open(FrpProcess.Node(id), id, UpdateWire.Method(request), null, timeout.Token).ConfigureAwait(false);
             revoked = session.Token.Register(link.Dispose);
             await Frames.Write(link.Stream, request, timeout.Token).ConfigureAwait(false);
             timeout.CancelAfter(TimeSpan.FromSeconds(100));

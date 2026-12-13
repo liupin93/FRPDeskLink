@@ -79,19 +79,25 @@ internal static partial class Checks
     private static async Task CheckUpdateGroup(string workspace, string root,
         Func<Agent, string, int, bool, bool, Task> configure, int portA, int portB)
     {
-        var version = File.Exists(Path.Combine(workspace, "dist", UpdateRelease.ArchiveName(UpdateFeed.Current)))
-            ? UpdateFeed.Current : new Version(1, 7, 3);
-        string archive = Path.Combine(workspace, "dist", UpdateRelease.ArchiveName(version));
+        var version = BridgeVersion;
+        string archive = Path.Combine(Dist(workspace), UpdateRelease.ArchiveName(version));
         string blob = Blob(File.OpenRead(archive));
         var masterSource = new ReleaseServer(archive, version, blob);
         var memberSource = new ReleaseServer(archive, version, blob);
+        var components = new ComponentServer(Dist(workspace));
+        using var splitWeb = new HttpClient(components);
+        var split = new UpdateFeed(splitWeb);
         using var masterWeb = new HttpClient(masterSource);
         using var memberWeb = new HttpClient(memberSource);
         using var offline = new HttpClient(new TestSources { NoMetadata = true, GiteeLogin = true, RawBlocked = true });
         string exe = Path.Combine(workspace, "frp", "frpc.exe");
-        await using var master = new Agent(Path.Combine(root, "A"), exe, fetcher: new UpdateFeed(masterWeb).FetchForPeer);
+        var legacy = new UpdateFeed(masterWeb);
+        await using var master = new Agent(Path.Combine(root, "A"), exe, fetcher: (q,t) =>
+            (q.Kind == null ? legacy : split).FetchForPeer(q,t));
         await using var member = new Agent(Path.Combine(root, "B"), exe, IPAddress.Parse("127.0.0.2"), fetcher: new UpdateFeed(offline).FetchForPeer);
-        await using var helper = new Agent(Path.Combine(root, "C"), exe, IPAddress.Parse("127.0.0.3"), fetcher: new UpdateFeed(memberWeb).FetchForPeer);
+        var memberLegacy = new UpdateFeed(memberWeb);
+        await using var helper = new Agent(Path.Combine(root, "C"), exe, IPAddress.Parse("127.0.0.3"), fetcher: (q,t) =>
+            (q.Kind == null ? memberLegacy : split).FetchForPeer(q,t));
         await configure(master, "A", portA, false, true);
         await configure(member, "B", portB, false, false);
         await configure(helper, "C", portB, false, false);
@@ -104,9 +110,13 @@ internal static partial class Checks
         catch (HttpRequestException) { Must(masterSource.Requests + memberSource.Requests == 0, "no implicit group traffic after local failure"); }
         memberSource.Delay = 320;
         var fallback = new UpdateFeed(group: member);
+        var latest = await fallback.LatestComponents(BridgeVersion, ct) ?? throw new Exception("missing component catalog");
+        await fallback.Download(latest, Path.Combine(root, "split.zip"), new Status(), ct);
+        Must(components.Requests.Where(name => name != "latest.json").SequenceEqual([latest.Index!.Client.File]),
+            "v2 peer relays only the requested official client package");
         var release = await fallback.Latest(current, ct) ?? throw new InvalidOperationException("peer catalog missing");
         Must(masterSource.Transfers == 0 && release.Blob == blob && release.Version == version, "catalog assistance alone does not fetch ZIP");
-        var local = new UpdatePackage(root, Guid.NewGuid());
+        var local = new LegacyPackage(root, Guid.NewGuid());
         local.Create();
         await fallback.Download(release, local.Archive, new Status(), ct);
         local.Extract(release.Version, release.Blob, ct);

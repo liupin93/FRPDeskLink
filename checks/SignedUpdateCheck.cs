@@ -3,12 +3,12 @@ using DeskLink;
 
 internal static partial class Checks
 {
-    private static async Task CheckSignedUpdate(string root, UpdatePackage package)
+    private static async Task CheckSignedUpdate(string root, LegacyPackage package)
     {
         using (var file = File.OpenRead(package.Archive))
         {
-            var proof = ReleaseProof.VerifyArchive(file, UpdateFeed.Current, CancellationToken.None);
-            Must(proof.Version == UpdateFeed.Current, "published ZIP signed by pinned release key");
+            var proof = ReleaseProof.VerifyArchive(file, BridgeVersion, CancellationToken.None);
+            Must(proof.Version == BridgeVersion, "published ZIP signed by pinned release key");
         }
 
         var boot = new BootProfile(Path.Combine(root, "profile"));
@@ -57,7 +57,7 @@ internal static partial class Checks
             })!;
             var line = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
             await process.WaitForExitAsync();
-            return process.ExitCode == 0 && line == $"FRPDeskLink {UpdateFeed.Current}.0";
+            return process.ExitCode == 0 && line == $"FRPDeskLink {BridgeVersion}.0";
         }
         Must(await host.StartWorker(Probe), "signed boot candidate actually starts and reports its version");
         File.WriteAllText(delivery.Current, "damaged");
@@ -74,7 +74,7 @@ internal static partial class Checks
             try
             {
                 using var input = File.OpenRead(package.Archive);
-                ReleaseProof.VerifyArchive(input, UpdateFeed.Current, CancellationToken.None);
+                ReleaseProof.VerifyArchive(input, BridgeVersion, CancellationToken.None);
                 throw new Exception("unexpected signature acceptance");
             }
             catch (InvalidDataException) { Console.WriteLine($"PASS rejected ZIP modification at {offset}"); }

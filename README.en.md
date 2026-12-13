@@ -4,9 +4,9 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.7.4 for Windows x64 (ZIP, about 70 MB)](dist/FRPDeskLink-v1.7.4-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.8.0 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.8.0-full-win-x64.zip?raw=true)**
 
-Extract the ZIP and run `FRPDeskLink.exe`. The package includes `frpc.exe` and the .NET desktop runtime.
+Extract the full ZIP into an empty folder and run `FRPDeskLink.exe`. Keep `dotnet`, `tools`, `frpc.exe` and `release.json` together. No system-wide .NET installation is required.
 
 ![Controller view showing this PC, the other PC, assigned ports and local addresses](docs/images/devices.en.png)
 
@@ -22,8 +22,8 @@ Share the server token only with trusted devices. Desktop sharing is off by defa
 ## Everyday use
 
 - **About** Select **About** in the sidebar to see the installed version and developer, copy the contact email or open the GitHub, Gitee and license pages.
-- **Updates** From 1.7.0, select **New version** to compare mirrors, download, verify the release signature and restart. If Start at boot is enabled on 1.6.x, follow the [manual migration steps](docs/UserGuide.en.md) first to avoid an approval prompt after disconnection.
-- **Download recovery** Starting in 1.7.4, the updater reads the current Windows proxy settings and tries GitHub Raw, the GitHub API and eligible Gitee mirrors. If this PC cannot download, select **Update via group**. The app picks an online helper automatically. The helper shows a status message and streams the ZIP without caching it. Both PCs need version 1.7.4 or later.
+- **Updates** Existing 1.7.x clients migrate through 1.7.5. From 1.8.0, a new app release specifies the required .NET and frpc versions. When both components are intact and unchanged, the updater downloads only the client ZIP. Approve any boot migration while still connected. On 1.6.x with Start at boot enabled, read the [manual upgrade instructions](docs/UserGuide.en.md) first.
+- **Download recovery** Starting in 1.7.4, the updater reads the current Windows proxy settings and tries GitHub Raw, the GitHub API and eligible Gitee mirrors. If this PC cannot download, select **Update via group**. The app picks an online helper automatically. The helper shows a status message and streams the ZIP without caching it. Relaying component packages requires 1.7.5 or later on both PCs.
 - **Configuration protection** Windows DPAPI encrypts server settings and backups. The client sends runtime configuration to frpc through a local pipe and leaves no plaintext runtime JSON files.
 
 - **Language** follows the Windows display language on first launch. Chinese locales use Simplified Chinese. The fallback is English. A selection in **Settings → 语言 / Language** takes effect immediately.
@@ -35,17 +35,13 @@ The [user guide](docs/UserGuide.en.md) covers offline controllers, removal and r
 
 ## Build and test
 
-Use a .NET SDK that supports .NET 8 on Windows x64. Before building, place the FRP 0.68.1 Windows x64 client at `frp/frpc.exe`. You can extract it from the FRPDeskLink release ZIP. Integration checks also require `frps.exe` from the same FRP version in that folder. The build uses the .NET 8.0.34 runtime packages and verifies the packaged frpc against the input file.
-
-The boot task installer verifies the SHA-256 hash of frpc. This version expects `3C1E9A6F9EABBE41D3A515819E3E4B5FD8CA340A84971C017479E9E25B75845D`.
+Use Windows x64, PowerShell 7.5+, an SDK supporting .NET 10, the Visual Studio Desktop development with C++ workload and a Windows SDK. Place a trusted Windows x64 client at `frp/frpc.exe`. Integration checks also use a matching `frps.exe` in that folder.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1
+pwsh -NoProfile -File ./build.ps1
 ```
 
-Unsigned local builds go to `dist/local` for testing. The ZIP contains only `FRPDeskLink.exe`, `frpc.exe`, the project license and third-party notices. The [user guide](docs/UserGuide.en.md) and [example configuration](examples/frpc.toml) are available separately in the repository.
-
-For development, run `dotnet run --project src/FRPDeskLink.csproj`. Use the single-file release to enable the boot task.
+Unsigned test builds go to `dist/local`. Extract the ZIP under `full`. Online updates and production startup tasks require a signed build. For development, run `dotnet run --project src/FRPDeskLink.csproj`.
 
 Run the three-node loopback test from the project root. Use a fresh directory for every run.
 
@@ -56,17 +52,17 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 Append `ui` to exercise the window and tray, `cleanup` to test canceling and confirming a reset, or `boot` to validate the task definition, background attachment and connection continuity. Checks use synthetic credentials and isolated registry keys. They do not register a real task.
 
-Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. With a matching signed release in `dist`, append `update` to test signatures, license folder migration, boot selection and rollback. Use `rejoin` for client resets. The `update-live` check needs a signed version from 1.7.2 onward on the public mirrors.
+Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. With a matching signed release in `dist`, append `update` to test signatures, license folder migration, boot selection and rollback. Use `rejoin` for client resets. Run `update-live` after the signed catalog for 1.8.0 or later is available on the public mirrors.
 
 `update-network` simulates switching sources, sign-in restrictions, partial downloads and corrupt files. `update-group` uses local frps, three isolated clients and a signed ZIP in `dist` to test automatic selection, failover, cancellation and revocation.
 
+Append `components` to check package signatures, download requests, full ZIP parity, repair and boot fallback. Set `FRPDESKLINK_TEST_DIST` to exercise a signed preview directory.
+
 ## Publishing an update
 
-To publish with PowerShell 7.5 or later, run `pwsh -NoProfile -File ./build.ps1 -SignRelease`. Signed builds go to `dist`. The ZIP comment carries an ECDSA P-256 signature. The verification key is in `src/ReleasePublicKey.txt`. Keep the private key and its password separate and outside the repository. See [release signing and backup](docs/Signing.en.md).
+Increment the three-part app version and run `pwsh -NoProfile -File ./build.ps1 -SignRelease`. The build looks up the stable .NET 10 patch and reads the version of the supplied frpc. It reuses existing component ZIPs and hashes, rejecting different content under the same version.
 
-Increment the three-part version in `src/FRPDeskLink.csproj`, build and verify the release. Allow the new ZIP in `.gitignore` and update both README links. Publish the same `FRPDeskLink-vX.Y.Z-win-x64.zip` under `dist/` on the `main` branch in both repositories. Mirroring the original archive preserves the Git blob ID. Rebuilding the same version for each host can produce different IDs. The current client requires the pinned frpc SHA-256, so plan a compatible migration before changing frpc.
-
-Version 1.7.2 also builds `FRPDeskLink-1.7.2-win-x64.zip` for older updaters that require the legacy folder structure. Keep this file available while supporting upgrades from those versions. Publish only the archive with the `v` prefix for subsequent releases.
+Under `dist`, the `client` folder holds the app, `runtime` and `frp` use independent versions, and `full` holds the complete download. The signed `latest.json` binds all four ZIPs. Review the file allowlist in `.gitignore` and both README links. Publish identical artifacts on GitHub and Gitee, with the catalog last. Keep the old compatibility ZIPs at the root and all future versions in their subdirectories. See [release signing and backup](docs/Signing.en.md).
 
 ## License
 

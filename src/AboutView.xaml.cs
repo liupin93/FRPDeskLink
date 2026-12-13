@@ -24,6 +24,11 @@ public partial class AboutView : UserControl
         this.open = open;
         InitializeComponent();
         VersionLabel.Text = $"v{UpdateFeed.Current}";
+        if (UpdateInstall.Portable && UpdateFeed.Current >= new Version(1, 8, 0))
+        {
+            var release = InstalledRelease.Read(AppContext.BaseDirectory);
+            VersionLabel.ToolTip = $".NET Desktop {release.Runtime.Version}\nfrpc {release.Frpc.Version}";
+        }
         SetProjectLink(GitHubLink, "github.com/" + UpdateFeed.GitHub);
         SetProjectLink(GiteeLink, "gitee.com/" + UpdateFeed.Gitee);
         feedbackTimer.Tick += (_, _) => HideFeedback();

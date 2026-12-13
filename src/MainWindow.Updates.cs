@@ -8,22 +8,23 @@ namespace DeskLink;
 public partial class MainWindow
 {
     private readonly UpdateFeed? updateFeed;
+    internal Version UpdateBaseline { get; init; } = UpdateFeed.Current;
     private CancellationTokenSource updatesLifetime = new();
     private CancellationTokenSource? download;
     private Task? installTask;
     private UpdateRelease? available;
     private UpdateProgress? updateProgress;
-    private bool checking;
+    private bool checking, offerFull, fullViaGroup;
     private string? updateFeedback;
 
-    private void StartUpdates()
+    private void StartUpdates(bool continueMigration = false)
     {
         if (updateFeed == null) return;
         if (agent is BackgroundClient client) _ = client.ServeUpdates(updateFeed.FetchForPeer, updatesLifetime.Token);
-        Dispatcher.BeginInvoke(() => { if (!exiting) _ = MonitorUpdates(); });
+        Dispatcher.BeginInvoke(() => { if (!exiting) _ = MonitorUpdates(continueMigration); });
     }
 
-    private async Task MonitorUpdates()
+    private async Task MonitorUpdates(bool continueMigration)
     {
         var token = updatesLifetime.Token;
         try
@@ -31,6 +32,9 @@ public partial class MainWindow
             while (!token.IsCancellationRequested)
             {
                 bool online = await CheckUpdates(false, token);
+                if (continueMigration && online && available != null && !busy && !exiting && download == null)
+                    await StartUpdate(updateFeed!, available, false);
+                continueMigration = false;
                 await Task.Delay(online ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(15), token);
             }
         }
@@ -46,7 +50,7 @@ public partial class MainWindow
         RenderUpdate();
         try
         {
-            var release = await (via ?? updateFeed).Latest(UpdateFeed.Current, token);
+            var release = await (via ?? updateFeed).LatestComponents(UpdateBaseline, token);
             token.ThrowIfCancellationRequested();
             available = release;
             if (manual && release == null) updateFeedback = "UpToDate";
@@ -71,13 +75,30 @@ public partial class MainWindow
 
     internal void OfferHelp(string message)
     {
+        offerFull = false;
         var peers = UpdateFeed.Helpers(agent);
         ShowNotice(peers.Length > 0 ? message : message + " " + Ui.L("AssistMissing"), true);
-        if (peers.Length == 0) return;
+        if (peers.Length == 0)
+        {
+            if (available?.Index != null) OfferFull(false);
+            return;
+        }
         bool check = available == null;
         AssistPrompt.Text = check ? Ui.L("AssistCheck") : Ui.L("AssistUpdate", available!.Version);
         AssistDetail.Text = Ui.L(check ? "AssistCheckHint" : "AssistUpdateHint");
         RequestAssist.Content = Ui.L(check ? "AssistCheckButton" : "AssistUpdateButton");
+        AssistPanel.Visibility = Visibility.Visible;
+        CancelAssist.Focus();
+    }
+
+    private void OfferFull(bool viaGroup)
+    {
+        if (available?.Index is not { } index) return;
+        offerFull = true;
+        fullViaGroup = viaGroup;
+        AssistPrompt.Text = Ui.L("FullPrompt", index.Version, Math.Ceiling(index.Full.Size / 1048576d));
+        AssistDetail.Text = Ui.L(viaGroup ? "FullGroup" : "FullHint");
+        RequestAssist.Content = Ui.L("FullButton");
         AssistPanel.Visibility = Visibility.Visible;
         CancelAssist.Focus();
     }
@@ -91,6 +112,12 @@ public partial class MainWindow
     private async void RequestAssistClick(object sender, RoutedEventArgs e)
     {
         if (exiting || busy || checking || download != null || !AssistPanel.IsVisible) return;
+        if (offerFull && available != null)
+        {
+            offerFull = false;
+            await StartUpdate(fullViaGroup ? new UpdateFeed(group: agent) : updateFeed!, available, fullViaGroup, true);
+            return;
+        }
         if (UpdateFeed.Helpers(agent).Length == 0)
         {
             ShowNotice(Ui.L("AssistMissing"), true);
@@ -110,7 +137,7 @@ public partial class MainWindow
         await StartUpdate(updateFeed, available, assisted: false);
     }
 
-    private async Task StartUpdate(UpdateFeed feed, UpdateRelease target, bool assisted)
+    private async Task StartUpdate(UpdateFeed feed, UpdateRelease target, bool assisted, bool full = false)
     {
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(updatesLifetime.Token);
         download = cancel;
@@ -127,17 +154,17 @@ public partial class MainWindow
         });
         try
         {
-            if (!assisted)
+            if (!assisted && !full)
             {
                 // Refresh stale mirror choices, but never silently install a different version.
                 UpdateRelease? fresh;
-                try { fresh = await feed.Latest(UpdateFeed.Current, cancel.Token); }
+                try { fresh = await feed.LatestComponents(UpdateBaseline, cancel.Token); }
                 catch (HttpRequestException) { fresh = target; }
                 cancel.Token.ThrowIfCancellationRequested();
                 if (fresh != null && fresh.Version >= target.Version)
                 {
                     available = fresh;
-                    if (target.Version != fresh.Version || target.Blob != fresh.Blob)
+                    if (target.Version != fresh.Version || target.Blob != fresh.Blob || target.Index?.InstallHash != fresh.Index?.InstallHash)
                     {
                         ShowNotice(Ui.L("UpdateChanged"));
                         return;
@@ -145,7 +172,7 @@ public partial class MainWindow
                     target = fresh;
                 }
             }
-            installTask = UpdateInstall.Prepare(feed, target, runtime, progress, cancel.Token);
+            installTask = UpdateInstall.Prepare(feed, target, runtime, progress, cancel.Token, full);
             await installTask;
             if (exiting) return;
             updateProgress = new(UpdateStep.Installing);
@@ -156,8 +183,13 @@ public partial class MainWindow
         catch (Exception error)
         {
             updateFeedback = "UpdateRetry";
-            if (assisted && error is DownloadFailed or OperationCanceledException)
+            if (full && error is DownloadFailed or OperationCanceledException)
+                ShowNotice(Ui.L("UpdateFailed"), true);
+            else if (assisted && error is DownloadFailed or OperationCanceledException)
+            {
                 ShowNotice(Ui.L("UpdatePeerFailed"), true);
+                OfferFull(true);
+            }
             else if (error is DownloadFailed failed)
                 OfferHelp(string.Join(" · ", failed.Failures.Select(f =>
                     $"{SourceName(f.Key)}  {FailureText(f.Value)}")));
@@ -226,6 +258,7 @@ public partial class MainWindow
         }
         ShowNotice(Ui.L(checkBoot ? "UpdateBootFailed" : restored ? "UpdateRestored" : "UpdateComplete", UpdateFeed.Current), restored);
         await UpdateInstall.Acknowledge(id);
+        if (!exiting) StartUpdates(!restored && UpdateFeed.Current == new Version(1, 7, 5));
     }
 
     private void RenderUpdate()
@@ -244,7 +277,9 @@ public partial class MainWindow
             Ui.L(updateProgress != null ? "CancelDownload" : highlight ? "UpdateWarning" : "CheckUpdate");
         UpdateTitle.Text = updateProgress == null
             ? highlight ? Ui.L("NewVersion", available!.Version) : "v" + UpdateFeed.Current
-            : Ui.L(updateProgress.Step.ToString());
+            : updateProgress is { Step: UpdateStep.Downloading, Component: { } part } ?
+                Ui.L(part switch { "runtime" => "DownloadRuntime", "frpc" => "DownloadFrpc", "full" => "DownloadFull", _ => "DownloadApp" })
+                : Ui.L(updateProgress.Step.ToString());
         UpdateCaption.Text = updateProgress switch
         {
             { Step: UpdateStep.Downloading, Source: { } source, Percent: var p } => p < 0 ? SourceName(source) : $"{SourceName(source)} · {p}%",

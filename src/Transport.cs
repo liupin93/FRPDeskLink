@@ -73,7 +73,7 @@ internal sealed class Transport : IDisposable
     internal string Id { get; }
     internal Transport(byte[] pfx)
     {
-        cert = new X509Certificate2(pfx, (string?)null, X509KeyStorageFlags.UserKeySet);
+        cert = X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.UserKeySet);
         Id = Values.Id(cert);
     }
     private static byte[] Mac(byte[] key, byte[] data) => HMACSHA256.HashData(key, data);
@@ -116,7 +116,7 @@ internal sealed class Transport : IDisposable
         var req = await Frames.Read<SignedCall>(ssl, deadline.Token);
         byte[] proof = Proof(challenge, req.Operation, req.Body);
         if (!CryptographicOperations.FixedTimeEquals(req.Mac, Mac(key, proof))) throw new AuthenticationException();
-        using var other = new X509Certificate2(req.Certificate);
+        using var other = X509CertificateLoader.LoadCertificate(req.Certificate);
         using var rsa = other.GetRSAPublicKey();
         if (rsa == null || !rsa.VerifyData(proof, req.Signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)) throw new AuthenticationException();
         await process(Values.Id(other), req, ssl);

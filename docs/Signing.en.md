@@ -24,6 +24,11 @@ pwsh -NoProfile -File .\tools\ReleaseKey.ps1 -Action Check
 
 ## Build a release
 
-Review the source and version, then run `pwsh -NoProfile -File .\build.ps1 -SignRelease`. The signature covers the version, SHA-256 of the executable and SHA-256 of the original ZIP. The release excludes the private key. Distribute the same ZIP through every mirror. Repackaging invalidates the signature.
+On Windows x64, install an SDK supporting .NET 10, Visual Studio C++ desktop tools and a Windows SDK. Run `pwsh -NoProfile -File .\build.ps1 -SignRelease` with PowerShell 7.5+. Add `-Preview` to stage a signed release in `.work/preview/dist`. These preview files carry production signatures.
+
+- Increment the three-part app version. The build reads the stable .NET 10.0 patch metadata and verifies the Microsoft runtime ZIPs against their SHA-512 hashes. Verify the source of `frp/frpc.exe` before building. Its version comes from `frpc.exe -v`.
+- Each component version identifies one immutable ZIP. Unchanged dependencies retain their original bytes. The built-in public key verifies ECDSA P-256 signatures. The `latest.json` catalog binds versions, paths, sizes, Git blob IDs and SHA-256 hashes for all four ZIPs. The `release.json` inventory authenticates files and dependencies. Each signature covers `FRPDeskLink/v2`, an LF and the original UTF-8 JSON before appending the signature field.
+- Run the `components`, `update`, `update-network` and `update-group` checks. Mirror identical ZIPs and the same catalog. Keep the private key and password out of all release files.
+- Use `-Bridge` only to produce the original 1.7.5 bridge with frpc 0.68.1. It retains the seven-entry ZIP with an FDL1 signature in the comment. Preserve this file for earlier clients.
 
 Use `Initialize` only for a new distribution without an existing key pair or public key. It refuses to overwrite existing files. Preserve the original key for future releases. Public key rotation requires a separate migration plan.

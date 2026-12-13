@@ -131,6 +131,7 @@ internal static partial class Checks
     {
         Ui.Use(LanguageChoice.Chinese);
         string workspace = Path.GetFullPath(args[0]); string root = Path.GetFullPath(args[1]);
+        if (args.Length == 3 && args[2] == "components") return await CheckComponents(workspace, root);
         if (args.Length == 4 && args[2] is "handoff" or "outage")
             return await Handoff(workspace, root, Path.GetFullPath(args[3]), args[2] == "outage");
         if (args.Length > 2 && args[2] is "update" or "update-live" or "update-network")

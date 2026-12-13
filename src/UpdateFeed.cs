@@ -10,17 +10,20 @@ using System.Text.Json.Serialization;
 namespace DeskLink;
 
 internal enum Mirror { GitHub, Gitee, GitHubApi, Peer }
-internal record UpdateRelease(Version Version, string Blob, long? Size, Mirror[] Mirrors)
+internal record UpdateRelease(Version Version, string Blob, long? Size, Mirror[] Mirrors, ReleaseIndex? Index = null, Component? Part = null)
 {
     // Older updaters require Chinese paths and must stop at the 1.7.2 bridge.
     internal const string Prefix = "FRPDeskLink-v";
     internal const string Suffix = "-win-x64.zip";
     internal static string ArchiveName(Version version) => $"{Prefix}{version}{Suffix}";
-    internal string FileName => ArchiveName(Version);
+    internal string FileName => Part?.File ?? ArchiveName(Version);
+    internal UpdateRelease For(Component part) => this with { Blob = part.Blob, Size = part.Size, Part = part };
+    internal static UpdateRelease Split(ReleaseIndex index, Mirror[] sources) =>
+        new(index.Version, index.Client.Blob, index.Client.Size, sources, index, index.Client);
 }
 
 internal enum UpdateStep { Measuring, Downloading, Verifying, PreparingBoot, Installing }
-internal record UpdateProgress(UpdateStep Step, Mirror? Source = null, int Percent = -1, string? Helper = null);
+internal record UpdateProgress(UpdateStep Step, Mirror? Source = null, int Percent = -1, string? Helper = null, string? Component = null);
 
 internal sealed partial class UpdateFeed(HttpClient? http = null, IAgent? group = null)
 {
@@ -119,13 +122,15 @@ internal sealed partial class UpdateFeed(HttpClient? http = null, IAgent? group 
     }
 
     // The remote side can select a release identity, never an address or a path.
-    private static HttpRequestMessage PackageRequest(UpdateRelease release, Mirror source)
+    private static HttpRequestMessage PackageRequest(UpdateRelease release, Mirror source) => RelativeRequest(release.FileName, source);
+
+    private static HttpRequestMessage RelativeRequest(string file, Mirror source)
     {
         var request = Request(source switch
         {
-            Mirror.GitHub => $"https://raw.githubusercontent.com/{GitHub}/main/dist/{release.FileName}",
-            Mirror.GitHubApi => $"https://api.github.com/repos/{GitHub}/contents/dist/{release.FileName}?ref=main",
-            Mirror.Gitee => $"https://gitee.com/{Gitee}/raw/main/dist/{release.FileName}",
+            Mirror.GitHub => $"https://raw.githubusercontent.com/{GitHub}/main/dist/{file}",
+            Mirror.GitHubApi => $"https://api.github.com/repos/{GitHub}/contents/dist/{file}?ref=main",
+            Mirror.Gitee => $"https://gitee.com/{Gitee}/raw/main/dist/{file}",
             _ => throw new InvalidOperationException()
         });
         if (source == Mirror.GitHubApi) request.Headers.Accept.ParseAdd("application/vnd.github.raw+json");
@@ -180,6 +185,9 @@ internal sealed partial class UpdateFeed(HttpClient? http = null, IAgent? group 
 
     private static async Task<ProbeResult[]> Order(HttpClient client, UpdateRelease release, CancellationToken token)
     {
+        if (release.Part != null && release.Size <= 4 * 1024 * 1024)
+            return release.Mirrors.Concat([Mirror.GitHub, Mirror.GitHubApi, Mirror.Gitee]).Distinct()
+                .Select(x => new ProbeResult(x, null)).ToArray();
         // The raw host may work even when only the Gitee directory was reachable.
         var sources = release.Mirrors.Append(Mirror.GitHub).Append(Mirror.GitHubApi).Distinct();
         var probes = await Task.WhenAll(sources.Select(s => Probe(client, release, s, token))).ConfigureAwait(false);

@@ -236,9 +236,9 @@ internal sealed partial class Agent : IAgent
                 if (call.Operation != "desktop") return;
                 await AcceptDesktop(id, ssl, timeout.Token); return;
             }
-            if (call.Operation == UpdateWire.Operation)
+            if (call.Operation is UpdateWire.Operation or UpdateWire.Components)
             {
-                await AssistUpdate(id, server, ssl);
+                await AssistUpdate(id, server, ssl, call.Operation);
                 return;
             }
             Response result;

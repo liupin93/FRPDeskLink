@@ -121,7 +121,7 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
                 nonce[0] = 1;
                 await channel.Send(pipe, result with { Snapshot = agent.View() }, nonce, timeout.Token);
                 // Wait for the client to consume the reply before closing a Windows pipe.
-                await pipe.ReadAsync(new byte[1], timeout.Token);
+                _ = await pipe.ReadAsync(new byte[1], timeout.Token);
             }
             catch (Exception e) when (UpdateWire.Unavailable(e) || e is ArgumentException) { }
             finally { if (quit) stop.Cancel(); }

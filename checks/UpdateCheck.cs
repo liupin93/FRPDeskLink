@@ -9,6 +9,10 @@ using DeskLink;
 
 internal static partial class Checks
 {
+    internal static readonly Version BridgeVersion = new(1, 7, 5);
+    internal static string Dist(string workspace) =>
+        Environment.GetEnvironmentVariable("FRPDESKLINK_TEST_DIST") ?? Path.Combine(workspace, "dist");
+
     private sealed class TestSources : HttpMessageHandler
     {
         internal byte[] Data = "PK\u0003\u0004synthetic download for transport checks"u8.ToArray();
@@ -105,16 +109,11 @@ internal static partial class Checks
         var progress = new Status();
         if (mode == "update-live")
         {
-            var target = await UpdateFeed.Default.Latest(new Version(1, 4, 0), token) ?? throw new Exception("No published release");
+            var target = await UpdateFeed.Default.LatestComponents(BridgeVersion, token) ?? throw new Exception("No signed catalog");
             Console.WriteLine($"Public catalog {target.FileName}, {string.Join(", ", target.Mirrors)}");
-            await UpdateFeed.Default.Download(target, download, progress, token);
-            var source = progress.Events.Last().Source;
-            var test = new UpdatePackage(root, Guid.NewGuid());
-            test.Create();
-            File.Move(download, test.Archive);
-            test.Extract(target.Version, target.Blob, token);
-            test.Clean();
-            Must(!Directory.Exists(test.Stage), $"anonymous download via {source}, blob, archive, app version and frpc verified");
+            await UpdateFeed.Default.PrepareComponents(target, root, Path.Combine(root, "online"), BridgeVersion,
+                progress, token, root, false);
+            Must(progress.Events.Any(s => s.Step == UpdateStep.Verifying), "public component packages verified");
             return 0;
         }
 
@@ -184,17 +183,17 @@ internal static partial class Checks
 
         if (mode == "update-network") return 0;
         CheckLicenseMigration(Path.Combine(root, "notices"));
-        string zip = Path.Combine(workspace, "dist", UpdateRelease.ArchiveName(UpdateFeed.Current));
-        if (UpdateFeed.Current == new Version(1, 7, 2)) CheckLegacyBridge(workspace, zip);
+        string zip = Path.Combine(Dist(workspace), UpdateRelease.ArchiveName(BridgeVersion));
+        CheckLegacyBridge(workspace, Path.Combine(workspace, "dist", "FRPDeskLink-v1.7.2-win-x64.zip"));
         string hash = Blob(File.OpenRead(zip));
-        var package = new UpdatePackage(root, Guid.NewGuid());
+        var package = new LegacyPackage(root, Guid.NewGuid());
         package.Create();
         File.Copy(zip, package.Archive);
         string unrelated = Path.Combine(root, "custom.txt");
         File.WriteAllText(unrelated, "user");
         File.WriteAllText(package.Installed, "old app");
         File.WriteAllText(Path.Combine(root, "LICENSE"), "old license");
-        package.Extract(UpdateFeed.Current, hash, token);
+        package.Extract(BridgeVersion, hash, token);
         await CheckSignedUpdate(root, package);
         using (File.Open(package.Installed, FileMode.Open, FileAccess.Read, FileShare.None))
         {
@@ -205,10 +204,10 @@ internal static partial class Checks
             && !File.Exists(Path.Combine(root, "frpc.exe")) && !Directory.Exists(Path.Combine(root, "licenses")),
             "failed replacement rolls back earlier files and the license directory");
         package.Clean();
-        package = new UpdatePackage(root, Guid.NewGuid());
+        package = new LegacyPackage(root, Guid.NewGuid());
         package.Create();
         File.Copy(zip, package.Archive);
-        package.Extract(UpdateFeed.Current, hash, token);
+        package.Extract(BridgeVersion, hash, token);
         using (var transient = File.Open(package.Installed, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             var releaseLock = Task.Run(async () => { await Task.Delay(350); transient.Dispose(); });
@@ -222,7 +221,7 @@ internal static partial class Checks
         package.Restore();
         Must(File.ReadAllText(package.Installed) == "old app", "startup failure restores old app");
         package.Clean();
-        package = new UpdatePackage(root, Guid.NewGuid());
+        package = new LegacyPackage(root, Guid.NewGuid());
         package.Create();
         File.Copy(zip, package.Archive);
         using (var invalid = ZipFile.Open(package.Archive, ZipArchiveMode.Update))
@@ -230,10 +229,10 @@ internal static partial class Checks
             invalid.Entries[0].Delete();
             invalid.CreateEntry("../escaped");
         }
-        try { package.Extract(UpdateFeed.Current, Blob(File.OpenRead(package.Archive)), token); throw new Exception("accepted path traversal"); }
+        try { package.Extract(BridgeVersion, Blob(File.OpenRead(package.Archive)), token); throw new Exception("accepted path traversal"); }
         catch (InvalidDataException) { Must(!File.Exists(Path.Combine(root, "escaped")), "unexpected archive paths rejected"); }
         package.Clean();
-        package = new UpdatePackage(root, Guid.NewGuid());
+        package = new LegacyPackage(root, Guid.NewGuid());
         package.Create();
         File.Copy(zip, package.Archive);
         try { package.Extract(new Version(88, 1, 0), hash, token); throw new Exception("version mismatch"); }
@@ -246,7 +245,7 @@ internal static partial class Checks
     {
         string bridge = Path.Combine(workspace, "dist", "FRPDeskLink-1.7.2-win-x64.zip");
         using var input = File.OpenRead(bridge);
-        ReleaseProof.VerifyArchive(input, UpdateFeed.Current, CancellationToken.None);
+        ReleaseProof.VerifyArchive(input, new Version(1, 7, 2), CancellationToken.None);
         using var old = new ZipArchive(input, ZipArchiveMode.Read);
         using var current = ZipFile.OpenRead(release);
         static byte[] Digest(ZipArchiveEntry entry)

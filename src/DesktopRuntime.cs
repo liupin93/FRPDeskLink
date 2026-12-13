@@ -74,8 +74,8 @@ internal sealed class DesktopRuntime : IAsyncDisposable
     }
     internal bool Autostart => boot.Enabled;
     internal bool LegacyWorker => Agent is BackgroundClient && File.Exists(Path.Combine(boot.Root, "managed.json"));
-    internal Task PrepareAutostartUpdate() =>
-        Autostart && tasks is BootTask ? BootTask.EnsureCurrent() : Task.CompletedTask;
+    internal Task PrepareAutostartUpdate(Guid? session = null) =>
+        Autostart && tasks is BootTask ? BootTask.EnsureCurrent(session) : Task.CompletedTask;
     internal bool LegacyLogin => !Autostart && LoginAction != null;
     internal string StartupInfo => Autostart
         ? Agent is BackgroundClient ? "开机任务运行中，已接入后台连接。" : "已启用。下次开机起，无需登录即可上线。"

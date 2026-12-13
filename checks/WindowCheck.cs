@@ -61,8 +61,8 @@ internal static partial class WindowCheck
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             string frpc = Path.Combine(workspace, "frp", "frpc.exe");
             var scheduler = new TestBootTask();
-            using var catalog = Checks.MockUpdates();
-            using var offline = Checks.MockUpdates(offline: true);
+            using var catalog = new System.Net.Http.HttpClient(new Checks.ComponentServer(Checks.Dist(workspace)));
+            using var offline = new System.Net.Http.HttpClient(new Checks.ComponentServer(Checks.Dist(workspace), true));
             var feed = new UpdateFeed(catalog);
             int assists = 0;
             var runtime = new DesktopRuntime(Path.Combine(root, "UI"), frpc, testStartupKey, scheduler, fetcher: (query, ct) =>
@@ -73,7 +73,7 @@ internal static partial class WindowCheck
             var peerRuntime = new DesktopRuntime(Path.Combine(root, "peer"), frpc, testStartupKey);
             var remote = peerRuntime.Agent;
             Agent? secondPeer = null;
-            var window = new MainWindow(runtime, feed) { ShowActivated = false };
+            var window = new MainWindow(runtime, feed) { UpdateBaseline = Checks.BridgeVersion, ShowActivated = false };
             async Task Until(Func<bool> ok, string step)
             {
                 for (int i = 0; i < 150; i++) { if (ok()) { Console.WriteLine("PASS " + step); return; } await Task.Delay(200); }
@@ -117,7 +117,7 @@ internal static partial class WindowCheck
                     window.Start();
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                     await Until(() => window.UpdateButton.IsVisible && window.UpdateButton.IsEnabled &&
-                        window.UpdateTitle.Text == "新版本 1.10.0", "lower-left update link in the main window");
+                        window.UpdateTitle.Text == $"新版本 {UpdateFeed.Current}", "lower-left update link in the main window");
                     async Task Pick(LanguageChoice choice)
                     {
                         window.LanguagePicker.SelectedIndex = (int)choice;
@@ -127,7 +127,7 @@ internal static partial class WindowCheck
                             throw new Exception($"incomplete localization: {window.SettingsTitle.Text} / {window.Devices.Columns[1].Header} / {window.TrayPanel.Title}");
                     }
                     await Pick(LanguageChoice.English);
-                    if (window.UpdateTitle.Text != "New version 1.10.0" || window.UpdateCaption.Text != "Update & restart")
+                    if (window.UpdateTitle.Text != $"New version {UpdateFeed.Current}" || window.UpdateCaption.Text != "Update & restart")
                         throw new Exception("update language did not change");
                     if (runtime.Agent.View().Server != null || window.Apply.Content as string != "Save settings" ||
                         window.TrayPanel.AlertConnection.Text != "Not set up") throw new Exception("English before initial configuration");
@@ -146,7 +146,7 @@ internal static partial class WindowCheck
                     Click("AboutNav");
                     await Until(() => window.AboutPage.IsVisible && window.AboutPage.Title.Text == "About" &&
                         window.AboutNav.Background == Brushes.LightBlue && !window.SettingsPage.IsVisible &&
-                        !window.DevicesPage.IsVisible && window.UpdateTitle.Text == "New version 1.10.0",
+                        !window.DevicesPage.IsVisible && window.UpdateTitle.Text == $"New version {UpdateFeed.Current}",
                         "English About keeps the existing update offer");
                     CheckNavigation(window);
                     Click("SettingsNav");
@@ -207,7 +207,7 @@ internal static partial class WindowCheck
                     window.Devices.SelectedIndex = 0; window.EditPort.Text = "17511";
                     if (window.SavePort.IsEnabled || !window.PortHint.Text.Contains("OFFICE-B")) throw new Exception("conflict UI");
                     window.EditPort.Text = "17515"; Click("SavePort"); await Until(() => runtime.Agent.View().Devices[0].Port == 17515, "change advertised port in WPF");
-                    var peerWindow = new MainWindow(peerRuntime, new UpdateFeed(offline)) { ShowActivated = false, Width = window.MinWidth, Height = window.MinHeight };
+                    var peerWindow = new MainWindow(peerRuntime, new UpdateFeed(offline)) { UpdateBaseline = Checks.BridgeVersion, ShowActivated = false, Width = window.MinWidth, Height = window.MinHeight };
                     peerWindow.Show(); peerWindow.Start();
                     await Until(() => window.IsEnabled && peerWindow.Devices.Items.Count == 2, "peer window has the live roster");
                     await Until(() => peerWindow.Devices.Items.OfType<DeviceRow>().Any(x => x.IsOwner && x.Role == "主控" && x.Id == runtime.Agent.Id) &&
@@ -258,13 +258,13 @@ internal static partial class WindowCheck
                     Press(peerWindow.UpdateButton);
                     await Until(() => peerWindow.AssistPanel.IsVisible, "retry still starts locally");
                     Press(peerWindow.RequestAssist);
-                    await Until(() => peerWindow.UpdateTitle.Text == "新版本 1.10.0" && assists == 1 &&
+                    await Until(() => peerWindow.UpdateTitle.Text == $"新版本 {UpdateFeed.Current}" && assists == 1 &&
                         !peerWindow.AssistPanel.IsVisible, "consent to check fetches only a catalog from the chosen controller");
                     peerWindow.OfferHelp("GitHub  下载超时 · GitHub API  下载超时 · Gitee  要求登录或拒绝访问");
                     Capture("update-help", peerWindow);
                     peerWindow.LanguagePicker.SelectedIndex = (int)LanguageChoice.English;
                     await Until(() => peerWindow.Network.Text == "FRP connected" &&
-                        peerWindow.UpdateTitle.Text == Ui.L("NewVersion", "1.10.0"), "peer update page uses English");
+                        peerWindow.UpdateTitle.Text == Ui.L("NewVersion", UpdateFeed.Current), "peer update page uses English");
                     peerWindow.OfferHelp($"GitHub  {Ui.L("UpdateTimeout")} · GitHub API  {Ui.L("UpdateTimeout")} · Gitee  {Ui.L("UpdateLogin")}");
                     Capture("update-help-en", peerWindow);
                     Press(peerWindow.CancelAssist);

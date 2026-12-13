@@ -1,6 +1,6 @@
 namespace DeskLink;
 
-// Runs as the desktop user. The boot host treats even this private inbox as untrusted.
+// Reproduce the pre-1.8 single-file delivery in compatibility checks only.
 internal sealed class BootDelivery(BootProfile profile)
 {
     internal const string FileName = "startup.bin";

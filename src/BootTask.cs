@@ -19,6 +19,7 @@ internal sealed class BootTask : IBootTask
     private const int LogonServiceAccount = 5;
     private const string Legacy = "FRPDeskLink.Boot.v1";
     private const string Source = "FRPDeskLink.Boot.v2";
+    private const string Split = "FRPDeskLink.Boot.v3";
     private const string Host = "BootHost.exe";
     internal const string FrpcSha256 = "3C1E9A6F9EABBE41D3A515819E3E4B5FD8CA340A84971C017479E9E25B75845D";
     internal static string Name(SecurityIdentifier sid) => "FRPDeskLink - " + sid.Value;
@@ -35,7 +36,7 @@ internal sealed class BootTask : IBootTask
 
     public Task Change(bool enable) => Request(enable ? "--register-boot" : "--unregister-boot", Environment.ProcessPath!);
     // Only a legacy task needs consent. This runs in the original UI before handoff.
-    internal static async Task EnsureCurrent()
+    internal static async Task EnsureCurrent(Guid? session = null)
     {
         var owner = BootProfile.User;
         bool Current()
@@ -44,10 +45,10 @@ internal sealed class BootTask : IBootTask
             dynamic task = root.GetTask(Name(owner));
             string source = Validate(task, owner, DirectoryFor(owner));
             if (!task.Enabled) throw new IOException("开机任务已禁用。");
-            return source == Source;
+            return source == Split || source == Source && session == null && UpdateFeed.Current < new Version(1, 8, 0);
         }
         if (await Task.Run(Current)) return;
-        await Request("--refresh-boot", Environment.ProcessPath!);
+        await Request("--refresh-boot", Environment.ProcessPath!, session);
         if (!await Task.Run(Current)) throw new IOException("开机任务更新失败。");
     }
 
@@ -55,15 +56,15 @@ internal sealed class BootTask : IBootTask
     {
         dynamic definition = existing.Definition;
         string source = definition.RegistrationInfo.Source;
-        if (source is not (Source or Legacy) || definition.Actions.Count != 1 ||
+        if (source is not (Source or Legacy or Split) || definition.Actions.Count != 1 ||
             definition.Actions.Item(1).Arguments != "--background " + owner.Value ||
             !string.Equals((string)definition.Actions.Item(1).Path,
-                Path.Combine(folder, source == Source ? Host : UpdatePackage.Client), StringComparison.OrdinalIgnoreCase))
+                Path.Combine(folder, source == Split ? ComponentBoot.Host : source == Source ? Host : UpdatePackage.Client), StringComparison.OrdinalIgnoreCase))
             throw new IOException("已有不属于本程序的同名任务，已保留。");
         return source;
     }
 
-    private static async Task Request(string action, string executable)
+    private static async Task Request(string action, string executable, Guid? session = null)
     {
         var owner = BootProfile.User;
         if (action != "--unregister-boot" && !string.Equals(UserDirectory(owner), DesktopRuntime.DefaultDirectory, StringComparison.OrdinalIgnoreCase))
@@ -71,7 +72,7 @@ internal sealed class BootTask : IBootTask
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = true, Verb = "runas", WorkingDirectory = Path.GetDirectoryName(executable)!,
-            Arguments = action + " " + owner.Value + (Ui.English ? " en" : " zh")
+            Arguments = action + " " + owner.Value + (Ui.English ? " en" : " zh") + (session == null ? "" : " " + session.Value.ToString("N"))
         };
         try
         {
@@ -90,10 +91,10 @@ internal sealed class BootTask : IBootTask
         service.Connect();
         return service;
     }
-    internal static object Definition(object scheduler, SecurityIdentifier owner, string folder)
+    internal static object Definition(object scheduler, SecurityIdentifier owner, string folder, bool split = false)
     {
         dynamic task = ((dynamic)scheduler).NewTask(0);
-        task.RegistrationInfo.Source = Source;
+        task.RegistrationInfo.Source = split ? Split : Source;
         task.RegistrationInfo.Author = "FRPDeskLink";
         task.RegistrationInfo.Description = Ui.Message("开机后启动 FRPDeskLink 连接。可在 FRPDeskLink 设置中取消开机自启动。");
         task.Principal.UserId = BootProfile.LocalService.Value;
@@ -110,7 +111,7 @@ internal sealed class BootTask : IBootTask
         settings.RunOnlyIfNetworkAvailable = false; // Agent retries when networking becomes available.
         task.Triggers.Create(8).Enabled = true; // TASK_TRIGGER_BOOT
         var action = task.Actions.Create(0);
-        action.Path = Path.Combine(folder, Host);
+        action.Path = Path.Combine(folder, split ? ComponentBoot.Host : Host);
         action.WorkingDirectory = folder;
         action.Arguments = "--background " + owner.Value;
         return task;
@@ -153,7 +154,7 @@ internal sealed class BootTask : IBootTask
         }
         finally { File.Delete(temp); }
     }
-    internal static void Configure(SecurityIdentifier owner, bool enable, bool refresh = false)
+    internal static void Configure(SecurityIdentifier owner, bool enable, bool refresh = false, Guid? session = null)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
@@ -175,23 +176,47 @@ internal sealed class BootTask : IBootTask
             {
                 // A running session can still be using these two application files.
                 BootHost.Clean(path);
-                foreach (var file in new[] { Host, UpdatePackage.Client, "frpc.exe" })
+                try { ComponentFiles.Discard(Path.Combine(path, ComponentBoot.Workers)); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                foreach (var file in new[] { Host, ComponentBoot.Host, UpdatePackage.Client, "frpc.exe" })
                     try { File.Delete(Path.Combine(path, file)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 if (!Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
             }
             return;
         }
         if (File.Exists(Path.Combine(AppContext.BaseDirectory, "FRPDeskLink.dll")))
-            throw new InvalidOperationException("请从单文件正式发布包启用开机任务。");
-        var definition = Definition((object)service, owner, path);
+            throw new InvalidOperationException("请从正式发布包启用开机任务。");
+        bool split = session != null || UpdateFeed.Current >= new Version(1, 8, 0);
+        string source = session == null ? AppContext.BaseDirectory :
+            Path.Combine(AppContext.BaseDirectory, UpdatePackage.Folder(session.Value), "new");
+        var release = split ? InstalledRelease.Read(source) : null;
+        if (release != null)
+        {
+            if (session != null ? release.Version <= UpdateFeed.Current : release.Version != UpdateFeed.Current)
+                throw new InvalidDataException();
+            release.Verify(source);
+        }
+        var definition = Definition((object)service, owner, path, split);
         string acl = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGX;;;" + owner.Value + ")";
         bool newFolder = !Directory.Exists(path);
         SecureFolder(path);
         try
         {
-            SecureFolder(Path.Combine(path, BootHost.Cache), workerCache: true);
-            InstallFile(Path.Combine(AppContext.BaseDirectory, "frpc.exe"), Path.Combine(path, "frpc.exe"), FrpcSha256);
-            InstallFile(Environment.ProcessPath!, Path.Combine(path, Host));
+            if (release != null)
+            {
+                string workers = Path.Combine(path, ComponentBoot.Workers);
+                SecureFolder(workers, workerCache: true);
+                InstallFile(Path.Combine(source, InstalledRelease.Tool), Path.Combine(path, ComponentBoot.Host),
+                    release.Files[InstalledRelease.Tool]);
+                if (session == null && !Directory.Exists(Path.Combine(workers, "A")))
+                    ComponentBoot.Seed(source, workers, release);
+            }
+            else
+            {
+                SecureFolder(Path.Combine(path, BootHost.Cache), workerCache: true);
+                InstallFile(Path.Combine(AppContext.BaseDirectory, "frpc.exe"), Path.Combine(path, "frpc.exe"), FrpcSha256);
+                InstallFile(Environment.ProcessPath!, Path.Combine(path, Host));
+            }
             root.RegisterTaskDefinition(name, definition, existing is null ? 2 : 4, BootProfile.LocalService.Value, null, LogonServiceAccount, acl);
             try { File.Delete(Path.Combine(path, UpdatePackage.Client)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Legacy worker still active. */ }
@@ -200,6 +225,8 @@ internal sealed class BootTask : IBootTask
         {
             if (newFolder)
             {
+                File.Delete(Path.Combine(path, ComponentBoot.Host));
+                ComponentFiles.Discard(Path.Combine(path, ComponentBoot.Workers));
                 File.Delete(Path.Combine(path, Host));
                 File.Delete(Path.Combine(path, "frpc.exe"));
                 BootHost.Clean(path);

@@ -7,7 +7,7 @@ using namespace System.Text
 
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Initialize','ShowPassword','RestorePassword','Sign','Check')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Initialize','ShowPassword','RestorePassword','Sign','SignManifest','Check')][string]$Action,
     [string]$Archive,
     [string]$Executable
 )
@@ -98,6 +98,11 @@ try {
         $form.Controls.Add($field)
         $form.Controls.Add($toggle)
         try { [void]$form.ShowDialog() } finally { $field.Clear(); $form.Dispose() }
+    } elseif ($Action -eq 'SignManifest') {
+        $body = [File]::ReadAllText($Archive, [Encoding]::UTF8)
+        if (!$body.EndsWith('}') -or $body.Contains('"signature":')) { throw 'Expected an unsigned JSON manifest.' }
+        $signature = $key.SignData([Encoding]::UTF8.GetBytes("FRPDeskLink/v2`n" + $body),[HashAlgorithmName]::SHA256)
+        [File]::WriteAllText($Archive, $body.Substring(0,$body.Length-1) + ',"signature":"' + [Convert]::ToBase64String($signature) + '"}')
     } elseif ($Action -eq 'Sign') {
         $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($Executable)
         if ($version.ProductName -ne 'FRPDeskLink' -or $version.FilePrivatePart -ne 0) { throw 'Unexpected program metadata.' }

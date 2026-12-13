@@ -52,7 +52,7 @@ internal sealed class Storage(string root, bool machine = false)
     private DataProtectionScope Scope => machine ? DataProtectionScope.LocalMachine : DataProtectionScope.CurrentUser;
     // Delete only files produced by this app. Keep the main identity until the other data has been cleared.
     private static readonly string[] LegacyRuntimeFiles = ["candidate.json", "managed.json.next", "managed.json.bak", "managed.json"];
-    private static readonly string[] ProfileFiles = [.. LegacyRuntimeFiles, UpdateFeed.ResumeFile, "device.dat.next", "device.dat.bak", "device.dat"];
+    private static readonly string[] ProfileFiles = [.. LegacyRuntimeFiles, .. UpdateFeed.TransferFiles, UpdateFeed.ResumeFile, "device.dat.next", "device.dat.bak", "device.dat"];
 
     // Only after loading the authoritative encrypted profile and acquiring its lease.
     internal static void RemoveLegacyRuntime(string directory)
@@ -75,7 +75,8 @@ internal sealed class Storage(string root, bool machine = false)
             if (parent.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException("数据路径含有重解析点，请核对目录。");
         string[] files = boot ? [.. ProfileFiles, "channel.key.next", "channel.key", "enabled", "stopped",
-            BootDelivery.FileName, BootDelivery.FileName + ".next", BootDelivery.FileName + ".bak"] :
+            ComponentBoot.Inbox, ComponentBoot.Inbox + ".next", ComponentBoot.Inbox + ".bak",
+            BootHost.LegacyInbox, BootHost.LegacyInbox + ".next", BootHost.LegacyInbox + ".bak"] :
             [.. ProfileFiles, Ui.PreferenceFile, Ui.PreferenceFile + ".next"];
         foreach (string name in files.Append("device.lock"))
         {
@@ -111,7 +112,7 @@ internal sealed class Storage(string root, bool machine = false)
             throw new InvalidDataException("设备数据不完整，已保留原文件。");
         if (state.FormatVersion == LocalState.CurrentFormat) return state;
 
-        using var cert = new X509Certificate2(state.Identity, (string?)null, X509KeyStorageFlags.EphemeralKeySet);
+        using var cert = X509CertificateLoader.LoadPkcs12(state.Identity, null, X509KeyStorageFlags.EphemeralKeySet);
         if (!cert.HasPrivateKey) throw new InvalidDataException("原设备证书缺少私钥，未转换。");
         Values.Port(state.Settings.Start);
         Values.Port(state.Settings.Target);
