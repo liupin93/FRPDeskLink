@@ -33,8 +33,8 @@ internal sealed partial class UpdateFeed
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
             try
             {
-                using var request = RelativeRequest("latest.json", mirror);
-                using var response = await client.SendAsync(request, deadline.Token).ConfigureAwait(false);
+                using var response = await GetFile(client, "latest.json", mirror, deadline.Token,
+                    completion: HttpCompletionOption.ResponseContentRead).ConfigureAwait(false);
                 if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > 16384) return null;
                 var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
                 return bytes.Length <= 16384 ? ReleaseIndex.Read(bytes) : null;
@@ -42,13 +42,13 @@ internal sealed partial class UpdateFeed
             catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or OperationCanceledException)
             { token.ThrowIfCancellationRequested(); return null; }
         }
-        Mirror[] sources = [Mirror.GitHub, Mirror.GitHubApi, Mirror.Gitee];
-        var results = await Task.WhenAll(sources.Select(Lookup)).ConfigureAwait(false);
+        var results = await Task.WhenAll(DirectSources.Select(Lookup)).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
         var latest = results.OfType<ReleaseIndex>().OrderByDescending(x => x.Version).FirstOrDefault()
-            ?? throw new HttpRequestException();
+            ?? await Lookup(Mirror.GitHubApi).ConfigureAwait(false) ?? throw new HttpRequestException();
         if (latest.Version <= installed) return null;
-        var mirrors = sources.Where((_, i) => results[i] is { } other && latest.Bytes.AsSpan().SequenceEqual(other.Bytes));
-        return UpdateRelease.Split(latest, mirrors.ToArray());
+        var mirrors = DirectSources.Where((_, i) => results[i] is { } other && latest.Bytes.AsSpan().SequenceEqual(other.Bytes)).ToArray();
+        return UpdateRelease.Split(latest, mirrors.Length == 0 ? [Mirror.GitHubApi] : mirrors);
     }
 
     internal async Task PrepareComponents(UpdateRelease release, string root, string stage, Version current,

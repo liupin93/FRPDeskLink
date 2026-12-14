@@ -10,14 +10,22 @@ internal static partial class Checks
 {
     internal sealed class ComponentServer(string dist, bool offline = false) : HttpMessageHandler
     {
-        internal readonly List<string> Requests = [];
+        internal readonly List<(string File, string Host, long? ProbeEnd)> Requests = [];
+        internal bool OnlyClient(string file)
+        {
+            var packages = Requests.Where(x => x.File != "latest.json").ToArray();
+            return packages.Length == 3 && packages.All(x => x.File == file) &&
+                packages.Take(2).All(x => x.ProbeEnd == 32767) &&
+                packages.Take(2).Select(x => x.Host).ToHashSet().SetEquals(["raw.githubusercontent.com", "gitee.com"]) &&
+                packages[2].ProbeEnd == null && packages[2].Host != "api.github.com";
+        }
         internal bool Tamper, FailRuntime;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var uri = request.RequestUri!;
             string name = uri.AbsolutePath.Split("/dist/").Last();
             if (name.Contains("..") || Path.IsPathRooted(name)) throw new InvalidOperationException();
-            lock (Requests) Requests.Add(name);
+            lock (Requests) Requests.Add((name, uri.Host, request.Headers.Range?.Ranges.Single().To));
             if (offline || FailRuntime && name.StartsWith("runtime/"))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
             var path = Path.Combine(dist, name);
@@ -59,7 +67,8 @@ internal static partial class Checks
         var target = await feed.LatestComponents(BridgeVersion, ct) ?? throw new Exception("missing signed catalog");
         var index = target.Index!;
         Must(index.Version == UpdateFeed.Current && await feed.LatestComponents(index.Version, ct) == null &&
-            web.Requests.All(x => x == "latest.json"), "same version checks the signed application catalog only");
+            web.Requests.Count == 4 && web.Requests.All(x => x.File == "latest.json" && x.Host != "api.github.com"),
+            "same version checks only direct signed catalogs and never calls the API");
         web.Tamper = true;
         try { await feed.LatestComponents(BridgeVersion, ct); throw new Exception("unsigned catalog accepted"); }
         catch (HttpRequestException) { Must(true, "altered catalog rejected"); }
@@ -84,7 +93,7 @@ internal static partial class Checks
         web.Requests.Clear();
         web.FailRuntime = false;
         await feed.PrepareComponents(target, bridge, stage, BridgeVersion, status, ct, root, false);
-        Must(web.Requests.All(x => x == index.Runtime.File) && web.Requests.Count > 0, "migration reuses pinned frpc and completed client, retries only runtime");
+        Must(web.Requests.All(x => x.File == index.Runtime.File) && web.Requests.Count > 0, "migration reuses pinned frpc and completed client, retries only runtime");
         string next = Path.Combine(stage, "new");
         var release = InstalledRelease.Read(next);
         release.Verify(next);
@@ -97,7 +106,7 @@ internal static partial class Checks
             $"full and split layouts match for all {all.Length} files");
 
         // Exercise both the first split release and the last single-profile client.
-        foreach (string version in new[] { "1.8.0", "1.8.1" })
+        foreach (string version in new[] { "1.8.0", "1.8.1", "1.9.0" })
         {
             string original = Path.Combine(dist, "full", $"FRPDeskLink-v{version}-full-win-x64.zip");
             if (index.Version <= Version.Parse(version) || !File.Exists(original)) continue;
@@ -108,7 +117,7 @@ internal static partial class Checks
             web.Requests.Clear();
             await feed.PrepareComponents(target, installed, patch, previous.Version, status, ct, root, false);
             if (previous.Runtime == release.Runtime && previous.Frpc == release.Frpc)
-                Must(web.Requests.SequenceEqual([index.Client.File]), $"{previous.Version} to {release.Version} requests only the client ZIP");
+                Must(web.OnlyClient(index.Client.File), $"{previous.Version} to {release.Version} probes both direct sources and transfers only the client ZIP");
             var installer = new ComponentInstall(installed, patch, release);
             installer.Install();
             release.Verify(installed);
@@ -135,7 +144,7 @@ internal static partial class Checks
         web.Requests.Clear();
         foreach (var item in index.Plan(older, full))
             await feed.Download(target.For(item), Path.Combine(root, "daily.zip"), status, ct);
-        Must(web.Requests.SequenceEqual([index.Client.File]), "daily update sends ONE client request, zero runtime, frpc, full or probe requests");
+        Must(web.OnlyClient(index.Client.File), "daily update probes the client twice, transfers it once and skips runtime, frpc, full and API");
         string broken = Path.Combine(full, "frpc.exe");
         File.WriteAllText(broken, "bad");
         Plan(older, "client", "frpc");

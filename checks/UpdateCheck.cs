@@ -117,6 +117,7 @@ internal static partial class Checks
             return 0;
         }
 
+        await CheckComponentSources(workspace, root);
         var stub = new TestSources();
         using var client = new HttpClient(stub);
         var feed = new UpdateFeed(client);

@@ -112,8 +112,8 @@ internal static partial class Checks
         var fallback = new UpdateFeed(group: member);
         var latest = await fallback.LatestComponents(BridgeVersion, ct) ?? throw new Exception("missing component catalog");
         await fallback.Download(latest, Path.Combine(root, "split.zip"), new Status(), ct);
-        Must(components.Requests.Where(name => name != "latest.json").SequenceEqual([latest.Index!.Client.File]),
-            "v2 peer relays only the requested official client package");
+        Must(components.OnlyClient(latest.Index!.Client.File),
+            "v2 peer compares both direct sources and relays only the requested official client package");
         var release = await fallback.Latest(current, ct) ?? throw new InvalidOperationException("peer catalog missing");
         Must(masterSource.Transfers == 0 && release.Blob == blob && release.Version == version, "catalog assistance alone does not fetch ZIP");
         var local = new LegacyPackage(root, Guid.NewGuid());
