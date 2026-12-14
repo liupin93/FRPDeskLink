@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.9.1 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.9.1-full-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.9.2 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.9.2-full-win-x64.zip?raw=true)**
 
 Extract the full ZIP into an empty folder and run `FRPDeskLink.exe`. Keep `dotnet`, `tools`, `frpc.exe` and `release.json` together. No system-wide .NET installation is required.
 
@@ -22,7 +22,7 @@ Share the server token only with trusted devices. Desktop sharing is off by defa
 ## Everyday use
 
 - On first launch, 1.9.0 moves your existing configuration to an active card named **Default server** under **Servers**. The default name follows the display language. Custom names stay as entered. You can save several profiles and run one at a time. Switching tests the target before asking to disconnect. Editing a card keeps its identity and ports. Adding a card creates a separate identity.
-- Open **Devices** to connect or copy addresses. Choose **Manage server** to edit ports, remove or readmit devices and review registration requests.
+- Open **Devices** to connect or copy addresses. When A connects to B, A shows **Using remote desktop** and B shows **Desktop in use**. Other PCs receive only the activity status of each PC. Choose **Manage server** to edit ports, remove or readmit devices and review registration requests.
 - Open **Logs** between Settings and About. Filter by server, level or date, search, copy or clear entries. You can view history for disabled servers. Logs are encrypted per server and stored by day. Change retention in Settings from the default 30 days to any value from 1 to 99.
 - **About** Select **About** in the sidebar to see the installed version and developer, copy the contact email or open the GitHub, Gitee and license pages.
 - **Updates** Existing 1.7.x clients migrate through 1.7.5. From 1.8.0, a new app release specifies the required .NET and frpc versions. When both components are intact and unchanged, the updater downloads only the client ZIP. Approve any boot migration while still connected. On 1.6.x with Start at boot enabled, read the [manual upgrade instructions](docs/UserGuide.en.md) first.
@@ -32,7 +32,7 @@ Share the server token only with trusted devices. Desktop sharing is off by defa
 
 - **Language** follows the Windows display language on first launch. Chinese locales use Simplified Chinese. The fallback is English. A selection in **Settings → 语言 / Language** takes effect immediately.
 - **Ports** stay with each device identity. The controller checks for conflicts before a change. You can also adjust a mapping on the connecting PC alone.
-- **Tray** mode keeps connections active when you minimize or close the window. Hover over the icon to see the active server, this PC’s name and role, the connection status and the number of other PCs online. Click for troubleshooting details or settings. Exiting stops the connections and frpc processes managed by the app.
+- **Tray** mode keeps connections active when you minimize or close the window. Hover over the icon to see the active server, this PC’s name and role, connection status, local desktop activity and the number of other PCs online. Click for troubleshooting details or settings. Exiting stops the connections and frpc processes managed by the app.
 - **Start at boot** optionally uses Windows Task Scheduler to connect before sign-in. The app installs no Windows service.
 
 The [user guide](docs/UserGuide.en.md) covers offline controllers, removal and readmission, port changes, upgrades, local data and troubleshooting. If you use a boot task, read the upgrade steps first. The task runs a separate copy of the program.

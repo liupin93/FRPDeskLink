@@ -19,12 +19,12 @@
       <Setter Property="Margin" Value="0,0,3,8"/>
       <Setter Property="Height" Value="36"/>
       <Setter Property="Padding" Value="13,0"/>
-      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="ContentTemplate">
         <Setter.Value>
           <DataTemplate>
             <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" FontFamily="Segoe MDL2 Assets"
                          FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               <TextBlock Grid.Column="1" Text="{Binding}" Margin="8,0,0,0" VerticalAlignment="Center"/>
@@ -157,7 +157,17 @@
               </StackPanel>
             </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
             <DataGridTemplateColumn Header="{ui:Tr Status}" Width="1.15*" MinWidth="115"><DataGridTemplateColumn.CellTemplate><DataTemplate>
-              <TextBlock Text="{Binding Connection}" FontSize="13" TextWrapping="Wrap"/>
+              <StackPanel ToolTip="{Binding Connection}" AutomationProperties.Name="{Binding Connection}">
+                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                  <TextBlock Text="{Binding StatusLine}" FontSize="13"/>
+                </Viewbox>
+                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                  <Viewbox.Style><Style TargetType="Viewbox"><Style.Triggers>
+                    <DataTrigger Binding="{Binding UsageText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                  </Style.Triggers></Style></Viewbox.Style>
+                  <TextBlock Text="{Binding UsageText}" Foreground="#087568" FontWeight="SemiBold" FontSize="12" Margin="0,2,0,0"/>
+                </Viewbox>
+              </StackPanel>
             </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
             <DataGridTextColumn Header="{ui:Tr Port}" Binding="{Binding Advertised}" Width="72"/>
             <DataGridTemplateColumn Header="{ui:Tr Address}" Width="1.45*" MinWidth="140"><DataGridTemplateColumn.CellTemplate><DataTemplate>
@@ -179,7 +189,7 @@
             <Button x:Name="OpenDesktop" DockPanel.Dock="Right" Margin="8,0,0,0" Content="{ui:Tr Connect}" Click="RowAction" Style="{StaticResource Primary}"/>
             <Button x:Name="Copy" DockPanel.Dock="Right" Margin="8,0,0,0" Content="{ui:Tr CopyAddress}" Click="CopyClick"/>
             <StackPanel>
-              <TextBlock x:Name="DeviceTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="DeviceTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
               <TextBlock x:Name="DeviceAddress" Margin="0,5,0,0" Foreground="#53677D" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
           </DockPanel>

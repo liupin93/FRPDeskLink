@@ -161,7 +161,7 @@ internal sealed class BackgroundClient(BootProfile profile) : IAgent
             Volatile.Write(ref latest, previous with
             {
                 Network = "后台连接中断", Directory = "未收到后台响应，请重新打开程序", Assisting = [],
-                Devices = previous.Devices.Select(d => d with { Live = false, Status = "状态未知", Desktop = "发布状态未知" }).ToArray()
+                Devices = previous.Devices.Select(d => d with { Live = false, Status = "状态未知", Desktop = "发布状态未知", Usage = DesktopUsage.None }).ToArray()
             });
         }
         finally { Interlocked.Exchange(ref polling, 0); }

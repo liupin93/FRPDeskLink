@@ -37,9 +37,11 @@ internal static partial class WindowCheck
         var devices = Positions(window.DevicesNav, Ui.L("Devices"));
         var settings = Positions(window.SettingsNav, Ui.L("Settings"));
         var about = Positions(window.AboutNav, Ui.L("About"));
-        if (Positions(window.ServersNav, Ui.L("Servers")) != devices || Positions(window.LogsNav, Ui.L("Logs")) != devices ||
+        var servers = Positions(window.ServersNav, Ui.L("Servers"));
+        var logs = Positions(window.LogsNav, Ui.L("Logs"));
+        if (servers != devices || logs != devices ||
             window.LogsNav.PointToScreen(new Point()).Y >= window.AboutNav.PointToScreen(new Point()).Y)
-            throw new Exception("server and log navigation alignment or order");
+            throw new Exception($"server and log navigation alignment or order: {servers} / {devices} / {logs}");
         if (devices != settings || settings != about) throw new Exception($"navigation columns differ: {devices} / {settings} / {about}");
         Console.WriteLine($"PASS aligned navigation at {window.ActualWidth}x{window.ActualHeight} icon/label X={devices}");
     }
@@ -92,7 +94,8 @@ internal static partial class WindowCheck
         try
         {
             foreach (double scale in new[] { 1.0, 1.25, 1.5 })
-            foreach (var snapshot in new[] { view, view with { Owner = false, Directory = "主控暂不可达，等待主控上线" } })
+            foreach (var snapshot in new[] { view, view with { Owner = false, Directory = "主控暂不可达，等待主控上线" },
+                view with { Devices = view.Devices.Select(d => d.Self ? d with { Usage = DesktopUsage.Both } : d).ToArray() } })
             {
                 var status = TrayStatus.From(snapshot);
                 content.DataContext = status;
@@ -105,6 +108,8 @@ internal static partial class WindowCheck
                 if (panel.ServerName.Text != view.Alias || panel.ServerName.ActualWidth < 245 ||
                     panel.DeviceName.ActualWidth < 35 || panel.Role.ActualWidth < 25 ||
                     panel.Connection.ActualHeight > 25 || right > panel.Width - 15 ||
+                    panel.DesktopActivity.Visibility != (status.Usage.Length == 0 ? Visibility.Collapsed : Visibility.Visible) ||
+                    panel.DesktopActivity.Text != status.Usage || panel.DesktopActivity.ActualHeight > 25 ||
                     panel.Reason.Visibility != (status.Detail.Length == 0 ? Visibility.Collapsed : Visibility.Visible))
                     throw new Exception($"tray layout {scale} {status.Label} {right}");
             }
@@ -390,6 +395,32 @@ internal static partial class WindowCheck
                     await Until(() => peerWindow.Devices.Items.OfType<DeviceRow>().Count(x => x.Live && x.Desktop == "已发布") == 2 &&
                         peerWindow.DeviceAddress.Text.Contains("127.0.0.1:17515"), "ordinary client displays the published owner address");
                     Capture("client-list", peerWindow);
+                    using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+                    {
+                        var check = ((ProfileManager)remote).Running!.TestDesktop(runtime.Agent.Id);
+                        using var socket = await desktop.AcceptTcpClientAsync(limit.Token);
+                        var stream = socket.GetStream();
+                        await stream.ReadExactlyAsync(new byte[19], limit.Token);
+                        if (runtime.Agent.View().Connections.Length != 0 || runtime.Agent.View().Devices.Any(d => d.Usage != DesktopUsage.None))
+                            throw new Exception("preflight counted as desktop use");
+                        await stream.WriteAsync(new byte[] { 3, 0, 0, 11, 6, 0xD0, 0, 0, 0, 0, 0 }, limit.Token);
+                        if (!(await check).Ok) throw new Exception("RDP preflight failed");
+                        Console.WriteLine("PASS RDP preflight never reports a desktop session");
+                    }
+                    using (var client = new TcpClient())
+                    {
+                        await client.ConnectAsync(IPAddress.Loopback, 17515);
+                        await Until(() => peerWindow.DeviceTitle.Text.Contains("桌面正被使用") &&
+                            peerWindow.TrayPanel.DesktopActivity.Text == "正在远程连接" &&
+                            window.TrayPanel.DesktopActivity.Text == "桌面正被使用",
+                            "active desktop directions in the device details and both trays");
+                        Capture("desktop-usage", peerWindow);
+                        CheckScale(peerWindow, peerWindow.Devices);
+                    }
+                    await Until(() => peerWindow.TrayPanel.DesktopActivity.Visibility == Visibility.Collapsed &&
+                        window.TrayPanel.DesktopActivity.Visibility == Visibility.Collapsed &&
+                        peerWindow.Devices.Items.OfType<DeviceRow>().All(r => r.UsageText == ""),
+                        "desktop use clears on both ends after hangup");
                     void Press(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
                     await Until(() => peerWindow.UpdateButton.IsEnabled && remote.View().Devices.Any(d => d.CanAssist), "manual update check is ready");
                     int peerPid = Checks.FrpcPid(((ProfileManager)remote).Running!);

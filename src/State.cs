@@ -181,12 +181,16 @@ internal record Response(bool Ok = true, string Message = "", Registry? Registry
     public Guid ProfileId { get; init; }
     public LogPage? LogPage { get; init; }
     public Snapshot? Cached { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public DesktopUsage Usage { get; init; }
 }
+[Flags]
+internal enum DesktopUsage { None = 0, Incoming = 1, Outgoing = 2, Both = Incoming | Outgoing }
 internal enum PortUpdateStatus { None, Pending, Confirmed }
 internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int Port, int LocalPort, string Status, string Desktop, string Detail, bool Live, PortUpdateStatus PortUpdate, string? ReplacementId = null)
 {
     public bool CanAssist { get; init; }
-    public bool DesktopConnected { get; init; }
+    public DesktopUsage Usage { get; init; }
     public string Role => (Self, IsOwner) switch
     {
         (true, true) => Ui.L("ThisOwner"),
@@ -194,10 +198,19 @@ internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int P
         (false, true) => Ui.L("Controller"),
         _ => ""
     };
-    public string Connection => ReplacementId != null ? Ui.L("RejoinPending") :
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string UsageText => !Live ? "" : Usage switch
+    {
+        DesktopUsage.Incoming => Ui.L("DesktopIncoming"),
+        DesktopUsage.Outgoing => Ui.L("DesktopOutgoing"),
+        DesktopUsage.Both => Ui.L("DesktopBoth"),
+        _ => ""
+    };
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string StatusLine => ReplacementId != null ? Ui.L("RejoinPending") :
         PortUpdate == PortUpdateStatus.Pending ? Ui.Message(Status) + " · " + Ui.L("PortPending") :
-        Live && DesktopConnected ? Ui.Message(Status) + " · " + Ui.Message("桌面已连接") :
         Live && Desktop != "发布状态未知" ? Ui.Message(Status) + " · " + Ui.Message(Desktop) : Ui.Message(Status);
+    public string Connection => UsageText is { Length: > 0 } text ? StatusLine + " · " + text : StatusLine;
     public string Advertised => Port == 0 ? Ui.L("Pending") : Port.ToString();
     public string Address => LocalPort > 0 ? "127.0.0.1:" + LocalPort : "—";
     public bool PortConflict => Detail.StartsWith("本地端口", StringComparison.Ordinal);

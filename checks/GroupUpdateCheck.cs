@@ -154,8 +154,7 @@ internal static partial class Checks
         var pending = fallback.Download(release, Path.Combine(root, "revoked.zip"), new Status(), ct);
         await masterSource.Paused.Task.WaitAsync(TimeSpan.FromSeconds(8));
         Must(TrayStatus.From(master.View()).Assistance.Contains("帮 B 下载更新"), "helper shows a passive status without local confirmation");
-        Must(!master.View().Devices.Single(d => d.Id == member.Id).DesktopConnected &&
-            !member.View().Devices.Single(d => d.Id == master.Id).DesktopConnected,
+        Must(master.View().Devices.Concat(member.View().Devices).All(d => d.Usage == DesktopUsage.None),
             "neither side of an update relay reports a desktop session");
         Must((await master.Execute(new("remove", member.Id))).Ok, "controller revokes requesting device");
         await masterSource.Stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));

@@ -61,6 +61,8 @@
           <TextBlock Text="{ui:Tr OtherOnline}" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource Secondary}"/>
         </DockPanel>
       </Grid>
+      <TextBlock x:Name="DesktopActivity" Text="{Binding Usage}" Visibility="Collapsed" Foreground="#82E4CF"
+                 FontSize="13" Margin="16,0,16,10" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
       <TextBlock x:Name="Assisting" Text="{Binding Assistance}" ToolTip="{Binding Assistance}" Visibility="Collapsed"
                  Foreground="#9CD4FF" FontSize="13" Margin="16,0,16,10" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
       <Border Margin="14,0" Height="1" Background="{StaticResource Divider}"/>

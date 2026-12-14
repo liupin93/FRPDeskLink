@@ -48,7 +48,9 @@ You need a working FRP server (frps) and two trusted PCs. In this example, A man
 
 The controller can also share its desktop with registered PCs. **Online · Shared** means that the PC recently responded and published its FRP endpoint. **Connect** also checks for a Remote Desktop response. A successful desktop connection clears an earlier tunnel error, including when connecting directly with mstsc. A port conflict clears once the local listener can bind.
 
-**Online · Desktop connected** means the two PCs have an active desktop channel through FRPDeskLink. If A connects to C, C also sees A online. A's own sharing settings determine whether C can connect back. If a PC is online and its sharing status is unknown, you can try connecting.
+Starting in 1.9.2, **Devices** shows desktop activity below the connection status. When A connects to B, A shows **Using remote desktop** and B shows **Desktop in use**. If B also connects to another PC, it shows **Incoming and outgoing**. The tray panel and tooltip show only this PC’s activity. Each indicator clears after the last connection in that direction closes.
+
+An observer C receives each PC’s status without the identity of its connection partner. Upgrade all three PCs to 1.9.2 or later for C to see both sides. This status covers desktop channels through FRPDeskLink. It cannot tell whether someone has signed in to Windows or is actively using the keyboard. Desktop availability checks and update transfers do not count. A's sharing settings still determine whether B can connect back. If a PC is online and its sharing status is unknown, you can try connecting.
 
 The app tracks device list sync separately from desktop connections. A brief sync timeout does not immediately trigger a warning. If sync keeps failing while the controller is still reachable, the app shows **Device list sync interrupted. Retrying.** If the app also loses contact with the controller, it reports the controller as unavailable. Other PCs can continue using their existing desktop channels.
 

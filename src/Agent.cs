@@ -236,7 +236,7 @@ internal sealed partial class Agent : IAgent
             if (isDesktop)
             {
                 if (call.Operation != "desktop") return;
-                await AcceptDesktop(id, ssl, timeout.Token); return;
+                await AcceptDesktop(id, ssl, call.Body?.Op == "probe", timeout.Token); return;
             }
             if (call.Operation is UpdateWire.Operation or UpdateWire.Components)
             {
@@ -258,7 +258,8 @@ internal sealed partial class Agent : IAgent
                         "referral" when state.Registry.Find(Id) != null && state.Registry.Find(state.Registry.Owner) is { } owner =>
                             new(RegistrarName: owner.Name, Registrar: owner.Id),
                         "presence" when allowed => new(CanAssist: true, Published: state.Settings.Publish && frp.Published,
-                            AppliedPortRevision: frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0),
+                            AppliedPortRevision: frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0)
+                            { Usage = DesktopState(Id, omitPeer: id) },
                         "goodbye" when allowed => new(),
                         _ => new(false, "设备未获准连接。")
                     };
@@ -420,7 +421,11 @@ internal sealed partial class Agent : IAgent
         }
     }
     private void CancelSessions(string id) { if (sessions.TryGetValue(id, out var set)) foreach (var s in set) s.Cancel(); }
-    private async Task AcceptDesktop(string id, SslStream ssl, CancellationToken deadline)
+    // Standard TPKT/X.224 connection request with TLS and CredSSP negotiation.
+    private static readonly byte[] RdpProbe = [3, 0, 0, 19, 14, 0xE0, 0, 0, 0, 0, 0, 1, 0, 8, 0, 3, 0, 0, 0];
+    private const int ProbeReplyLength = 7;
+
+    private async Task AcceptDesktop(string id, SslStream ssl, bool probe, CancellationToken deadline)
     {
         CancellationTokenSource session;
         try { session = Session(id, true); } catch (InvalidOperationException e) { await Frames.Write(ssl, new Response(false, e.Message), deadline); return; }
@@ -430,6 +435,21 @@ internal sealed partial class Agent : IAgent
             try { await target.ConnectAsync(IPAddress.Loopback, Current.Settings.Target, deadline); }
             catch (SocketException) { Record(EventCode.RdpUnavailable, Severity.Error, id); await Frames.Write(ssl, new Response(false, "对端 RDP 未监听，请检查远程桌面设置和实际 RDP 端口。"), deadline); return; }
             await Frames.Write(ssl, new Response(), deadline);
+            if (probe)
+            {
+                // A preflight may exchange only the fixed negotiation, never
+                // start an unreported relay or appear as a desktop in use.
+                using var check = CancellationTokenSource.CreateLinkedTokenSource(deadline, session.Token);
+                var request = new byte[RdpProbe.Length];
+                await ssl.ReadExactlyAsync(request, check.Token);
+                if (!request.AsSpan().SequenceEqual(RdpProbe)) return;
+                var rdp = target.GetStream();
+                await rdp.WriteAsync(RdpProbe, check.Token);
+                var reply = new byte[ProbeReplyLength];
+                await rdp.ReadExactlyAsync(reply, check.Token);
+                await ssl.WriteAsync(reply, check.Token);
+                return;
+            }
             DesktopConnected(id, session);
             await Transport.Relay(ssl, target.GetStream(), session.Token);
         }
@@ -486,8 +506,9 @@ internal sealed partial class Agent : IAgent
                 var seen = activity.GetValueOrDefault(d.Id);
                 var relay = DesktopState(d.Id);
                 bool reported = Recent(seen?.Reported, now);
-                bool live = self ? !suspended && frp.Online && d.Port != 0 : relay.Connected || Recent(seen?.Contact, now);
-                bool? pub = self ? frp.Published : relay.Outbound ? true : reported ? seen!.Published : null;
+                bool live = self ? !suspended && frp.Online && d.Port != 0 : relay != DesktopUsage.None || Recent(seen?.Contact, now);
+                bool? pub = self ? frp.Published : (relay & DesktopUsage.Incoming) != 0 ? true : reported ? seen!.Published : null;
+                var usage = relay | (reported ? seen!.Usage : DesktopUsage.None);
                 int local = state.Mappings.GetValueOrDefault(d.Id); if (local == 0) local = d.Port;
                 long applied = self ? (frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0) : seen?.PortRevision ?? 0;
                 var portUpdate = d.PortRevision == 0 ? PortUpdateStatus.None : applied == d.PortRevision ? PortUpdateStatus.Confirmed : PortUpdateStatus.Pending;
@@ -495,7 +516,7 @@ internal sealed partial class Agent : IAgent
                 if (!suspended && d.Port == 0) status = state.Server == null ? "待设置" : self ? "等待登记" : "暂不可达";
                 return new DeviceRow(d.Id, d.Name, self, d.Id == roster.Owner, d.Port, local, status, !live || pub == null ? "发布状态未知" : pub.Value ? "已发布" : "未发布",
                     portErrors.GetValueOrDefault(d.Id) ?? mappings.GetValueOrDefault(d.Id)?.Failure ?? "", live, portUpdate, PendingRejoin(d.Id))
-                    { DesktopConnected = relay.Connected, CanAssist = reported && seen!.CanAssist };
+                    { Usage = live ? usage : DesktopUsage.None, CanAssist = reported && seen!.CanAssist };
             }).ToArray();
             var removed = roster.Owner == Id ? (roster.Removed ?? []).Select(id => new RemovedDevice(id, state.RemovedNames?.GetValueOrDefault(id))).OrderBy(x => x.DisplayName).ThenBy(x => x.Id).ToArray() : [];
             string sync = directory == "主控暂不可达，等待主控上线" && rows.Any(d => d.IsOwner && d.Live)
@@ -675,13 +696,12 @@ internal sealed partial class Agent : IAgent
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token); deadline.CancelAfter(7000);
-            using var link = await Open(FrpProcess.Node(id, true), id, "desktop", null, deadline.Token);
+            // Older hosts accept the same signed desktop call and ignore its body.
+            using var link = await Open(FrpProcess.Node(id, true), id, "desktop", new("", 0, Op: "probe"), deadline.Token);
             var answer = await Frames.Read<Response>(link.Stream, deadline.Token);
             if (!answer.Ok) return answer;
-            // Standard TPKT/X.224 connection request with TLS and CredSSP negotiation.
-            byte[] request = [3, 0, 0, 19, 14, 0xE0, 0, 0, 0, 0, 0, 1, 0, 8, 0, 3, 0, 0, 0];
-            await link.Stream.WriteAsync(request, deadline.Token);
-            byte[] header = new byte[7]; await link.Stream.ReadExactlyAsync(header, deadline.Token);
+            await link.Stream.WriteAsync(RdpProbe, deadline.Token);
+            byte[] header = new byte[ProbeReplyLength]; await link.Stream.ReadExactlyAsync(header, deadline.Token);
             if (header[0] != 3 || header[1] != 0 || header[5] != 0xD0) return new(false, "远端端口已响应，但未确认是 RDP 服务。");
             lock (gate) if (mapping != null && attempt == mapping.Attempt) mapping.Failure = "";
             return new();

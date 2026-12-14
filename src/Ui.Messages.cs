@@ -51,7 +51,6 @@ internal sealed partial class Ui
         ["桌面通道未确认，请检查对端发布状态或网络。"] = "Could not verify the desktop connection. Check desktop sharing and the network.",
         ["已移除"] = "Removed",
         ["在线"] = "Online",
-        ["桌面已连接"] = "Desktop connected",
         ["离线"] = "Offline",
         ["状态未知"] = "Unknown",
         ["待设置"] = "Not set up",

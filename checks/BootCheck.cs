@@ -158,6 +158,9 @@ internal static partial class Checks
             var first = new DesktopRuntime(data, exe, startup, scheduler, attach: true);
             Must(!Directory.EnumerateFiles(data, "*.json*", SearchOption.AllDirectories).Any(), "tray attach cleans idle user-profile JSON");
             Must(first.Agent is BackgroundClient && first.Agent.Id == ownerId && first.Agent.View().Owner && first.Agent.View().Server!.Token == "", "tray attaches to existing owner and receives no server secret");
+            Must(TrayStatus.From(first.Agent.View()).Usage == Ui.L("DesktopIncoming") &&
+                first.Agent.View().Devices.Single(d => d.Id == peer.Id).Usage == DesktopUsage.Outgoing,
+                "tray gets both established desktop directions from the pre-login worker");
             var history = await first.Agent.Execute(new("logs", ProfileId: profile, Logs: new(DateTime.Today.AddDays(-1), DateTime.Today)));
             Must(history.LogPage!.Entries.Count(x => x.Code == EventCode.Enabled) >= 2, "tray and background share encrypted history");
             await CheckData(connection, "established session survives tray login");

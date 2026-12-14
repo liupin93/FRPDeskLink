@@ -4,7 +4,7 @@ using System.Windows.Media;
 namespace DeskLink;
 
 internal sealed record TrayStatus(string ServerName, string Name, string Role, ConnectionStatus Connection,
-    string Count, string Assistance)
+    string Count, string Assistance, string Usage)
 {
     private static readonly SolidColorBrush Ready = ColorBrush(101, 220, 155);
     private static readonly SolidColorBrush Progress = ColorBrush(122, 193, 255);
@@ -46,7 +46,7 @@ internal sealed record TrayStatus(string ServerName, string Name, string Role, C
         string title = $"FRPDeskLink · {Label}" + (Assistance.Length > 0 ? " · " + Ui.L("TrayHelping") : "") + "\n";
         string server = ServerName.Length == 0 ? "" : Ui.L("Server") + "  ";
         string summary = Count.Length == 0 ? Detail : $"{Ui.L("OtherOnline")}  {Count}";
-        string footer = $" · {Role}" + (summary.Length == 0 ? "" : "\n" + summary);
+        string footer = $" · {Role}" + (Usage.Length == 0 ? "" : "\n" + Usage) + (summary.Length == 0 ? "" : "\n" + summary);
         int room = 127 - title.Length - footer.Length - server.Length - (server.Length == 0 ? 0 : 1);
         string alias = Fit(ServerName, Math.Max(room / 2, room - Name.Length));
         string name = Fit(Name, room - alias.Length);
@@ -64,6 +64,7 @@ internal sealed record TrayStatus(string ServerName, string Name, string Role, C
         string role = Ui.L(view.Server == null ? "ThisPc" : view.Owner ? "Controller" : "TrayClient");
         string assistance = view.Assisting.Length == 0 ? "" :
             Ui.L("Assisting", string.Join(Ui.English ? ", " : "、", view.Assisting));
-        return new(view.Alias, view.Settings.Name, role, connection ?? ConnectionStatus.From(view), count, assistance);
+        string usage = view.Server == null || view.Removed ? "" : view.Devices.FirstOrDefault(d => d.Self)?.UsageText ?? "";
+        return new(view.Alias, view.Settings.Name, role, connection ?? ConnectionStatus.From(view), count, assistance, usage);
     }
 }

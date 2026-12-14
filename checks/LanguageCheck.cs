@@ -48,12 +48,19 @@ internal static partial class Checks
         foreach (var choice in new[] { LanguageChoice.English, LanguageChoice.Chinese })
         {
             Ui.Use(choice);
-            var remote = local with { Self = false, DesktopConnected = true, Desktop = "发布状态未知" };
+            var remote = local with { Self = false, Usage = DesktopUsage.Outgoing, Desktop = "发布状态未知" };
             Must(remote.CanAct && remote.Action == Ui.L("Attempt") &&
-                remote.Connection == (Ui.English ? "Online · Desktop connected" : "在线 · 桌面已连接") &&
-                (remote with { DesktopConnected = false }).Connection == Ui.Message("在线") &&
+                remote.Connection == (Ui.English ? "Online · Using remote desktop" : "在线 · 正在远程连接") &&
+                (remote with { Usage = DesktopUsage.None }).Connection == Ui.Message("在线") &&
+                (remote with { Live = false }).UsageText == "" &&
                 !(remote with { Desktop = "未发布" }).CanAct,
                 "desktop activity and reverse sharing are independent " + choice);
+            var incoming = local with { Usage = DesktopUsage.Incoming, PortUpdate = PortUpdateStatus.Pending };
+            var inUse = TrayStatus.From(view with { Devices = [incoming, remote] });
+            Must(inUse.Usage == (Ui.English ? "Desktop in use" : "桌面正被使用") &&
+                inUse.HoverText().Contains(inUse.Usage) && incoming.Connection.Contains(Ui.L("PortPending")) &&
+                incoming.Connection.Contains(inUse.Usage) && !inUse.HoverText().Contains(remote.UsageText),
+                "local tray activity and pending port stay visible together " + choice);
             var ready = TrayStatus.From(view);
             var sharing = TrayStatus.From(view with { Settings = new(local.Name, Publish: true) });
             var login = TrayStatus.From(view with { Network = "FRP 认证失败，请核对服务器令牌" });
@@ -93,6 +100,10 @@ internal static partial class Checks
             Must(hover.Length <= 127 && hover.Contains("🌏") && hover.Contains("💻") &&
                 hover.Contains(longNames.Role) && hover.EndsWith(longNames.Count) && string.Concat(hover.EnumerateRunes()) == hover,
                 "tray keeps both names and role within the tooltip limit " + choice);
+            var activeHover = (longNames with { Usage = Ui.L("DesktopBoth"), Assistance = "PC" }).HoverText();
+            Must(activeHover.Length <= 127 && activeHover.Contains(Ui.L("DesktopBoth")) &&
+                activeHover.Contains(Ui.L("TrayHelping")) && activeHover.EndsWith(longNames.Count) &&
+                string.Concat(activeHover.EnumerateRunes()) == activeHover, "desktop use coexists with update assistance " + choice);
             var custom = active with { Profiles = [profile with { Alias = "默认服务器" }] };
             Must(TrayStatus.From(custom).ServerName == "默认服务器" && Ui.Message(Agent.DuplicateName).Contains(
                 Ui.English ? "Servers → Manage → This PC" : "服务器 → 管理 → 本机设置"), "custom aliases and legacy conflict guidance " + choice);

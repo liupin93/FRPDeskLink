@@ -14,6 +14,7 @@ internal sealed partial class Agent
     {
         internal long? Contact, Reported;
         internal bool Offline, Published, CanAssist;
+        internal DesktopUsage Usage;
         internal long PortRevision;
     }
 
@@ -35,6 +36,7 @@ internal sealed partial class Agent
         if (report == null) return;
         peer.Reported = peer.Contact;
         peer.Published = report.Published;
+        peer.Usage = report.Usage & DesktopUsage.Both;
         peer.PortRevision = report.AppliedPortRevision;
         peer.CanAssist = report.CanAssist;
     }
@@ -61,17 +63,24 @@ internal sealed partial class Agent
         }
     }
 
-    private (bool Connected, bool Outbound) DesktopState(string id)
+    // Express each row from that device's perspective. An observer receives only
+    // aggregate directions. A peer already sees its own links, so omit them from
+    // its report to avoid echoing a closed session back on the next heartbeat.
+    private DesktopUsage DesktopState(string id, string? omitPeer = null)
     {
-        bool connected = false;
-        if (sessions.TryGetValue(id, out var all))
-            foreach (var session in all)
-            {
-                if (session.IsCancellationRequested || !desktopRelays.Contains(session)) continue;
-                if (!inboundSessions.Contains(session)) return (true, true);
-                connected = true;
-            }
-        return (connected, false);
+        bool self = id == Id;
+        var all = self ? desktopRelays : sessions.GetValueOrDefault(id);
+        if (all == null) return DesktopUsage.None;
+        var omitted = omitPeer == null ? null : sessions.GetValueOrDefault(omitPeer);
+        var result = DesktopUsage.None;
+        foreach (var session in all)
+        {
+            if (session.IsCancellationRequested || !desktopRelays.Contains(session) || omitted?.Contains(session) == true) continue;
+            bool localHosts = inboundSessions.Contains(session);
+            result |= self == localHosts ? DesktopUsage.Incoming : DesktopUsage.Outgoing;
+            if (result == DesktopUsage.Both) break;
+        }
+        return result;
     }
 
     // Neither a slow registrar nor a stalled probe should hold up healthy peers.

@@ -105,8 +105,8 @@ internal static partial class Checks
             Path.GetRelativePath(full, x).Replace('\\', '/'), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(x))))),
             $"full and split layouts match for all {all.Length} files");
 
-        // Exercise both the first split release and the last single-profile client.
-        foreach (string version in new[] { "1.8.0", "1.8.1", "1.9.0" })
+        // Exercise the first split release, the last single-profile client and recent releases.
+        foreach (string version in new[] { "1.8.0", "1.8.1", "1.9.0", "1.9.1" })
         {
             string original = Path.Combine(dist, "full", $"FRPDeskLink-v{version}-full-win-x64.zip");
             if (index.Version <= Version.Parse(version) || !File.Exists(original)) continue;

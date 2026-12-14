@@ -35,9 +35,29 @@ internal static partial class Checks
             new[] { a, b, c }.All(x => x.View().Devices.Count(d => d.Live && (d.Self || d.CanAssist)) == 3) &&
             Row(c, a).Desktop == "未发布" && Row(a, c).Desktop == "已发布");
         int pidA = FrpcPid(a), pidC = FrpcPid(c);
+        bool Shows(Agent observer, DesktopUsage onA, DesktopUsage onB, DesktopUsage onC) =>
+            Row(observer, a).Usage == onA && Row(observer, b).Usage == onB && Row(observer, c).Usage == onC;
+        bool EveryoneShows(DesktopUsage onA, DesktopUsage onB, DesktopUsage onC) =>
+            new[] { a, b, c }.All(x => Shows(x, onA, onB, onC));
+        const DesktopUsage outgoing = DesktopUsage.Outgoing, incoming = DesktopUsage.Incoming, idle = DesktopUsage.None;
+        using (var toB = await OpenMapped(Row(a, b).LocalPort, 0x42))
+        {
+            await Wait("A uses B, both participants and observer C see each device's direction",
+                () => EveryoneShows(outgoing, incoming, idle));
+            Must(c.View().Connections.Length == 0 && TrayStatus.From(c.View()).Usage == "" &&
+                TrayStatus.From(a.View()).Usage == "正在远程连接" && TrayStatus.From(b.View()).Usage == "桌面正被使用" &&
+                Row(c, a).Desktop == "未发布" && !Row(c, a).CanAct,
+                "the observer gets no session pairs, local activity, or extra sharing permissions");
+            using (var toC = await OpenMapped(Row(b, c).LocalPort, 0x42, "127.0.0.2"))
+                await Wait("B can use C while its own desktop is in use",
+                    () => EveryoneShows(outgoing, DesktopUsage.Both, incoming));
+            await Wait("ending one direction leaves the other visible", () => EveryoneShows(outgoing, incoming, idle));
+        }
+        await Wait("idle after all sessions close, no stale usage through observers", () => EveryoneShows(idle, idle, idle));
         int entry = Row(a, c).LocalPort;
         using var session = await OpenMapped(entry, 0x42);
         using var second = await OpenMapped(entry, 0x42);
+        await Wait("two A to C connections also visible to controller B", () => EveryoneShows(outgoing, idle, incoming));
         var pauseB = await PauseControl(b);
         var pauseA = await PauseControl(a);
         var pauseC = await PauseControl(c);
@@ -57,15 +77,18 @@ internal static partial class Checks
         await stream.ReadExactlyAsync(echoed, limit.Token);
         Must(echoed[0] == 9 && pidA == FrpcPid(a) && pidC == FrpcPid(c), "A to C desktop survives lost control traffic without restarting frpc");
         Console.WriteLine($"C sees A: {Row(c,a).Connection}, B: {Row(c,b).Connection}, sync: {c.View().Directory}, early warning: {flicker}");
-        Must(!lostPeer && Row(c, a).Connection == "在线 · 桌面已连接" && Row(a, c).Connection == "在线 · 桌面已连接",
-            "both ends of an established desktop stay online through lost probes");
+        Must(!lostPeer && Shows(a, outgoing, idle, incoming) && Shows(c, outgoing, idle, incoming) &&
+            Row(c, a).Connection.Contains("正在远程连接") && Row(a, c).Connection.Contains("桌面正被使用") &&
+            Shows(b, idle, idle, idle),
+            "direct evidence survives one closing link and lost probes, observer expires stale reports");
         Must(!flicker, "isolated controller sync timeout does not flash a warning");
         await Wait("sustained controller loss is reported, tray counts only the other client", () =>
             !Row(c, b).Live && TrayStatus.From(c.View()) is { Label: "主控暂不可达", Count: "1 台" });
         Must(Row(c, a) is { Desktop: "发布状态未知", CanAssist: false, CanAct: true } &&
             Row(a, c).Desktop == "已发布", "incoming session does not assert reverse sharing or stale helper support");
         session.Dispose();
-        await Wait("last desktop closing ends session evidence", () => !Row(c, a).Live && !Row(a, c).Live);
+        await Wait("last desktop closing ends session evidence", () => !Row(c, a).Live && !Row(a, c).Live &&
+            EveryoneShows(idle, idle, idle));
         pauseC.Release(Endpoint.Capacity);
         await Wait("authenticated incoming heartbeat alone proves liveness without claiming sharing", () =>
             Row(c, a) is { Live: true, Desktop: "发布状态未知", CanAssist: false, CanAct: true });
