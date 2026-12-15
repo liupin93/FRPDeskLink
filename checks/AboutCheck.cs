@@ -55,6 +55,7 @@ internal static partial class WindowCheck
         foreach (var language in new[] { LanguageChoice.English, LanguageChoice.Chinese })
         {
             Ui.Use(language);
+            view.ClientLabel.Text = "0.68.1 · " + Ui.L("FrpManual") + " · " + Ui.L("FrpStopped");
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             foreach (double scale in new[] { 1d, 1.25, 1.5 })
             {

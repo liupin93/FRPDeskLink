@@ -64,7 +64,13 @@ internal sealed class BootTask : IBootTask
         return source;
     }
 
-    private static async Task Request(string action, string executable, Guid? session = null)
+    internal static Task AuthorizeComponent(string hash, string? keep = null, bool enable = false)
+    {
+        if (!FrpcComponents.Valid(hash) || keep != null && !FrpcComponents.Valid(keep)) throw new InvalidDataException();
+        return Request(enable ? "--register-boot" : "--approve-frpc", Environment.ProcessPath!,
+            component: hash + " " + (keep ?? "-"));
+    }
+    private static async Task Request(string action, string executable, Guid? session = null, string? component = null)
     {
         var owner = BootProfile.User;
         if (action != "--unregister-boot" && !string.Equals(UserDirectory(owner), DesktopRuntime.DefaultDirectory, StringComparison.OrdinalIgnoreCase))
@@ -72,12 +78,14 @@ internal sealed class BootTask : IBootTask
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = true, Verb = "runas", WorkingDirectory = Path.GetDirectoryName(executable)!,
-            Arguments = action + " " + owner.Value + (Ui.English ? " en" : " zh") + (session == null ? "" : " " + session.Value.ToString("N"))
+            Arguments = action + " " + owner.Value + (Ui.English ? " en" : " zh") +
+                (session == null ? "" : " " + session.Value.ToString("N")) + (component == null ? "" : " " + component)
         };
         try
         {
             using var process = Process.Start(start) ?? throw new IOException("无法打开管理员确认。");
             await process.WaitForExitAsync();
+            if (process.ExitCode == 5) throw new InvalidOperationException("已取消管理员授权，开机设置保持不变。");
             if (process.ExitCode != 0) throw new IOException("开机任务设置失败，请检查任务计划程序及管理员权限。");
         }
         catch (Win32Exception e) when (e.NativeErrorCode == 1223)
@@ -154,7 +162,8 @@ internal sealed class BootTask : IBootTask
         }
         finally { File.Delete(temp); }
     }
-    internal static void Configure(SecurityIdentifier owner, bool enable, bool refresh = false, Guid? session = null)
+    internal static void Configure(SecurityIdentifier owner, bool enable, bool refresh = false, Guid? session = null,
+        string? component = null, string? keep = null, bool componentOnly = false)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
@@ -167,6 +176,7 @@ internal sealed class BootTask : IBootTask
         catch (COMException e) when ((uint)e.HResult == 0x80070002) { }
         catch (FileNotFoundException) { }
         if (existing is not null) Validate(existing, owner, path);
+        if (componentOnly && (component == null || existing == null)) throw new InvalidDataException();
         if (refresh && existing == null) throw new IOException("开机任务不存在，无法更新后台程序。");
         if (!enable)
         {
@@ -176,6 +186,8 @@ internal sealed class BootTask : IBootTask
             {
                 // A running session can still be using these two application files.
                 BootHost.Clean(path);
+                try { FrpcComponents.Clean(path); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                 try { ComponentFiles.Discard(Path.Combine(path, ComponentBoot.Workers)); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                 foreach (var file in new[] { Host, ComponentBoot.Host, UpdatePackage.Client, "frpc.exe" })
@@ -195,6 +207,27 @@ internal sealed class BootTask : IBootTask
             if (session != null ? release.Version <= UpdateFeed.Current : release.Version != UpdateFeed.Current)
                 throw new InvalidDataException();
             release.Verify(source);
+        }
+        // Consent is for a specific hash. The elevated process only copies files.
+        if (component != null)
+        {
+            if (release == null || !FrpcComponents.Valid(component) || keep != null && !FrpcComponents.Valid(keep))
+                throw new InvalidDataException();
+            var sourceFile = FrpcComponents.PathFor(UserDirectory(owner), component);
+            string? recovery = !componentOnly && keep != null && keep != component
+                ? FrpcComponents.PathFor(UserDirectory(owner), keep) : null;
+            if (!File.Exists(recovery)) recovery = null;
+            string fingerprints = recovery == null ? component : component + "\n\n" + Ui.L("FrpRecoveryHash", keep);
+            if (System.Windows.MessageBox.Show(Ui.L("FrpBootConsent", fingerprints), "FRPDeskLink",
+                System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Warning,
+                System.Windows.MessageBoxResult.Cancel) != System.Windows.MessageBoxResult.OK) throw new OperationCanceledException();
+            SecureFolder(path);
+            SecureFolder(Path.Combine(path, FrpcComponents.Folder));
+            FrpcComponents.Stage(path, sourceFile, component);
+            if (recovery != null) FrpcComponents.Stage(path, recovery, keep!);
+            try { FrpcComponents.Clean(path, component, keep); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (componentOnly) return;
         }
         var definition = Definition((object)service, owner, path, split);
         string acl = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGX;;;" + owner.Value + ")";

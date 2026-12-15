@@ -28,6 +28,12 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
     private volatile string loginDetail = "";
     internal bool DirectoryActive { get; private set; }
     internal bool Published { get; private set; }
+    internal bool ShareFailed { get; private set; }
+    private long? missingDesktopSince;
+    internal bool Running
+    {
+        get { try { return process is { HasExited: false }; } catch (InvalidOperationException) { return false; } }
+    }
     internal bool UnexpectedExit { get; private set; }
     internal bool Online { get; private set; }
     internal string Status { get; private set; } = "等待服务器设置";
@@ -185,6 +191,7 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
                     catch { configPipe.Set(applied!); throw; }
                 }
                 applied = json; common = serverKey;
+                missingDesktopSince = null;
                 Interlocked.Exchange(ref portRevision, assignedRevision);
             }
             using var result = await Api("status", ct); result.EnsureSuccessStatusCode();
@@ -195,11 +202,17 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
                     if (proxy.GetProperty("status").GetString() == "running") live.Add(proxy.GetProperty("name").GetString() ?? "");
             bool Has(string name) => live.Contains(name) || live.Contains(server.Namespace + "." + name);
             Online = Has(Node(id)); DirectoryActive = Has(DirectoryName); Published = Has(Node(id, true));
+            // A missing proxy during initial registration or reload is not yet a failure.
+            if (!Online || Published || !state.Settings.Publish || state.Registry.Find(id) == null)
+                missingDesktopSince = null;
+            else missingDesktopSince ??= Environment.TickCount64;
+            ShareFailed = missingDesktopSince is long since && Environment.TickCount64 - since >= 5000;
             Status = suspended ? "本机已被移除，等待重新允许" : Online ? "FRP 已连接" : loginDetail != "" ? loginDetail : "FRP 登录或注册中";
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
-            Online = Published = DirectoryActive = false;
+            missingDesktopSince = null;
+            Online = Published = DirectoryActive = ShareFailed = false;
             Status = e is InvalidDataException ? e.Message : loginDetail != "" ? loginDetail : "FRP 未连接，请检查服务器、认证和网络";
         }
     }
@@ -234,7 +247,7 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
     {
         if (process != null) { try { if (!process.HasExited) { process.Kill(); process.WaitForExit(2500); } } catch (InvalidOperationException) { } process.Dispose(); process = null; }
         configPipe?.Dispose(); configPipe = null;
-        applied = common = null; Online = Published = DirectoryActive = false;
+        applied = common = null; missingDesktopSince = null; Online = Published = DirectoryActive = ShareFailed = false;
     }
     public void Dispose() { Stop(); children.Dispose(); http.Dispose(); }
 }

@@ -126,6 +126,7 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, CancelEventArgs e) { if (exiting) return; e.Cancel = true; Hide(); }
     private async Task Exit(bool clearData = false, bool updating = false)
     {
+        if (componentBusy) { ShowNotice(Ui.L("FrpBusy")); return; }
         if (exiting) return; exiting = true; TrayPanel.Hide(); clock.Stop(); IsEnabled = false;
         updatesLifetime.Cancel();
         if (installTask != null)
@@ -174,6 +175,7 @@ public partial class MainWindow : Window
         var next = agent.View();
         bool changed = force || data.ActiveId != next.ActiveId || !data.Devices.SequenceEqual(next.Devices);
         data = next;
+        RefreshComponent(next.Frpc);
         LocalName.Text = data.Settings.Name;
         string prefix = data.Alias.Length == 0 ? "" : data.Alias + " · ";
         var connection = ConnectionStatus.From(data);

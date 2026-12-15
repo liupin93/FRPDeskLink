@@ -12,7 +12,7 @@
     </Style>
     <Style x:Key="Section" TargetType="TextBlock">
       <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Margin" Value="0,14,0,6"/>
+      <Setter Property="Margin" Value="0,10,0,5"/>
     </Style>
     <Style x:Key="Field" TargetType="TextBlock">
       <Setter Property="Foreground" Value="#526579"/>
@@ -30,9 +30,9 @@
   </UserControl.Resources>
   <Grid>
     <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Margin="22,20,22,10" Grid.IsSharedSizeScope="True">
-        <TextBlock x:Name="Title" Text="{ui:Tr About}" FontSize="25" FontWeight="SemiBold" Margin="0,0,0,14"/>
-        <Border Style="{StaticResource Card}" Padding="18,12">
+      <StackPanel Margin="22,14,22,6" Grid.IsSharedSizeScope="True">
+        <TextBlock x:Name="Title" Text="{ui:Tr About}" FontSize="25" FontWeight="SemiBold" Margin="0,0,0,10"/>
+        <Border Style="{StaticResource Card}" Padding="18,10">
           <DockPanel>
             <Image Source="Assets/tray-brand.png" Width="48" Height="48" Stretch="Uniform"
                    RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,14,0"/>
@@ -44,6 +44,12 @@
                 </Border>
               </StackPanel>
               <TextBlock Text="{ui:Tr AppDescription}" Margin="0,4,0,0" Foreground="#526579" TextWrapping="Wrap"/>
+              <WrapPanel Margin="0,6,0,0">
+                <TextBlock Text=".NET Desktop Runtime" FontSize="13" Foreground="#526579" Margin="0,0,7,0"/>
+                <TextBlock x:Name="RuntimeLabel" FontSize="13" Margin="0,0,20,0"/>
+                <TextBlock Text="FRP Client" FontSize="13" Foreground="#526579" Margin="0,0,7,0"/>
+                <TextBlock x:Name="ClientLabel" FontSize="13" Foreground="#1766CB" TextWrapping="Wrap"/>
+              </WrapPanel>
             </StackPanel>
           </DockPanel>
         </Border>
@@ -77,7 +83,7 @@
             <TextBlock Grid.Row="2" Grid.Column="1" VerticalAlignment="Center"><Hyperlink x:Name="GiteeLink"/></TextBlock>
           </Grid>
         </Border>
-        <StackPanel Orientation="Horizontal" Margin="0,14,0,6">
+        <StackPanel Orientation="Horizontal" Margin="0,10,0,4">
           <TextBlock Style="{StaticResource Field}" Text="{ui:Tr OpenSourceLicense}"/>
           <TextBlock><Hyperlink x:Name="LicenseLink" NavigateUri="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0  ↗</Hyperlink></TextBlock>
         </StackPanel>

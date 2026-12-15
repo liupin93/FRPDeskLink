@@ -13,7 +13,8 @@ internal enum EventCode : byte
     Disconnected, AuthFailed, SyncLost, Synced, PeerOnline, PeerOffline, PeerUnknown, Removed, Allowed, Registered,
     Approved, PortChanged, PortConfirmed, PortConflict, DesktopIn, DesktopOut, DesktopEnd, DesktopFailed,
     Helping, HelpEnd, HelpAborted, Requesting, RequestFailed, Stopped, ProcessExit, SyncRetry, Unreadable, ShareFailed, RdpUnavailable, DesktopTimeout, DesktopAuth, NotRdp, DesktopUnavailable,
-    ConnectionError, OwnerUnavailable, TestTimeout, TestAuth, TestTls, TestUnreachable, RejoinPending, EntryRebuilt, ShareReady
+    ConnectionError, OwnerUnavailable, TestTimeout, TestAuth, TestTls, TestUnreachable, RejoinPending, EntryRebuilt, ShareReady,
+    ComponentChanged, ComponentRestored, ComponentRejected
 }
 
 internal sealed record LogEntry(DateTimeOffset At, Severity Level, EventCode Code, uint Peer = 0, int Value = 0, int Repeats = 1)
@@ -24,7 +25,7 @@ internal sealed record LogEntry(DateTimeOffset At, Severity Level, EventCode Cod
         >= EventCode.Removed and <= EventCode.PortConflict or EventCode.RejoinPending or EventCode.EntryRebuilt => "Devices",
         >= EventCode.DesktopIn and <= EventCode.DesktopFailed or >= EventCode.RdpUnavailable and <= EventCode.DesktopUnavailable or
             EventCode.ShareFailed or EventCode.ShareReady => "SourceDesktop",
-        >= EventCode.Helping and <= EventCode.RequestFailed => "SourceUpdate",
+        >= EventCode.Helping and <= EventCode.RequestFailed or >= EventCode.ComponentChanged and <= EventCode.ComponentRejected => "SourceUpdate",
         _ => "Server"
     };
 }

@@ -33,8 +33,28 @@ internal static partial class Checks
         DeviceRow Row(Agent on, Agent peer) => on.View().Devices.Single(x => x.Id == peer.Id);
         await Wait("B controls A and C, only C shares a desktop among the clients", () =>
             new[] { a, b, c }.All(x => x.View().Devices.Count(d => d.Live && (d.Self || d.CanAssist)) == 3) &&
-            Row(c, a).Desktop == "未发布" && Row(a, c).Desktop == "已发布");
+            Row(c, a).Desktop == "未开启共享" && Row(b, a).Desktop == "未开启共享" &&
+            Row(a, a).Desktop == "未开启共享" && Row(a, c).Desktop == "已发布");
         int pidA = FrpcPid(a), pidC = FrpcPid(c);
+        // Inject a failed desktop endpoint while leaving the real control
+        // tunnel and all three presence loops running.
+        const BindingFlags member = BindingFlags.NonPublic | BindingFlags.Instance;
+        var updating = (SemaphoreSlim)typeof(Agent).GetField("updating", member)!.GetValue(c)!;
+        var process = (FrpProcess)typeof(Agent).GetField("frp", member)!.GetValue(c)!;
+        await updating.WaitAsync();
+        try
+        {
+            typeof(FrpProcess).GetProperty("Published", member)!.SetValue(process, false);
+            await Wait("transient missing publication is unknown", () =>
+                new[] { a, b, c }.All(x => Row(x, c).Desktop == "发布状态未知"));
+            typeof(FrpProcess).GetProperty("ShareFailed", member)!.SetValue(process, true);
+            await Wait("both peers and local tray see the failed publication", () =>
+                new[] { a, b, c }.All(x => Row(x, c).Desktop == "发布失败") &&
+                !Row(a, c).CanOpen && TrayStatus.From(c.View()).Sharing == "发布失败");
+        }
+        finally { updating.Release(); }
+        await Wait("sharing recovers through direct presence reports", () =>
+            new[] { a, b, c }.All(x => Row(x, c).Desktop == "已发布") && Row(a, c).CanOpen);
         bool Shows(Agent observer, DesktopUsage onA, DesktopUsage onB, DesktopUsage onC) =>
             Row(observer, a).Usage == onA && Row(observer, b).Usage == onB && Row(observer, c).Usage == onC;
         bool EveryoneShows(DesktopUsage onA, DesktopUsage onB, DesktopUsage onC) =>
@@ -46,7 +66,7 @@ internal static partial class Checks
                 () => EveryoneShows(outgoing, incoming, idle));
             Must(c.View().Connections.Length == 0 && TrayStatus.From(c.View()).Usage == "" &&
                 TrayStatus.From(a.View()).Usage == "正在远程连接" && TrayStatus.From(b.View()).Usage == "桌面正被使用" &&
-                Row(c, a).Desktop == "未发布" && !Row(c, a).CanAct,
+                Row(c, a).Desktop == "未开启共享" && !Row(c, a).CanAct,
                 "the observer gets no session pairs, local activity, or extra sharing permissions");
             using (var toC = await OpenMapped(Row(b, c).LocalPort, 0x42, "127.0.0.2"))
                 await Wait("B can use C while its own desktop is in use",
@@ -96,7 +116,7 @@ internal static partial class Checks
             Row(c, b).Live && c.View().Directory == "设备名单同步中断，正在重试");
         pauseA.Release(Endpoint.Capacity);
         await Wait("peer sharing info recovers independently of the controller", () =>
-            Row(c, a) is { Live: true, Desktop: "未发布", CanAssist: true, CanAct: false } &&
+            Row(c, a) is { Live: true, Desktop: "未开启共享", CanAssist: true, CanAct: false } &&
             Row(a, c).Desktop == "已发布" && c.View().Directory != "设备名单已同步");
         pauseB.Release(Endpoint.Capacity);
         await Wait("controller sync recovers without re-registration", () =>

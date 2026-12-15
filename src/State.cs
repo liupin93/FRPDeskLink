@@ -91,7 +91,11 @@ internal sealed partial class Storage(string root, bool machine = false)
         using (new FileStream(Path.Combine(rootDir.FullName, "device.lock"), FileMode.OpenOrCreate,
             FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose))
         {
-            if (!boot) LogService.RemoveAll(directory);
+            if (!boot)
+            {
+                FrpcComponents.Clean(directory);
+                LogService.RemoveAll(directory);
+            }
             disableStartup();
             foreach (string name in files) File.Delete(Path.Combine(rootDir.FullName, name));
         }
@@ -168,7 +172,8 @@ internal sealed partial class Storage(string root, bool machine = false)
     }
 }
 internal record Command(string Op, string Value = "", int Port = 0, Settings? Settings = null, ServerOptions? Server = null, bool MakeOwner = false, string? ReplacementId = null, UpdateQuery? Update = null,
-    Guid ProfileId = default, string? Alias = null, Guid? ExpectedActive = null, Guid ProbeId = default, LogQuery? Logs = null, string[]? Impact = null);
+    Guid ProfileId = default, string? Alias = null, Guid? ExpectedActive = null, Guid ProbeId = default, LogQuery? Logs = null, string[]? Impact = null,
+    FrpcFile? Component = null);
 internal record Announcement(string Name, int Start, int Port = 0, string Op = "sync", int[]? Reserved = null, long OwnerEpoch = 0)
 {
     // Older peers reconstruct the signed JSON. Keep ordinary requests byte-for-byte compatible.
@@ -181,11 +186,17 @@ internal record Response(bool Ok = true, string Message = "", Registry? Registry
     public Guid ProfileId { get; init; }
     public LogPage? LogPage { get; init; }
     public Snapshot? Cached { get; init; }
+    // Older peers send only Published. A false bit alone does not explain why.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public SharingState Sharing { get; init; }
+    internal SharingState ReportedSharing => Published ? SharingState.Shared :
+        Sharing is SharingState.Off or SharingState.Failed ? Sharing : SharingState.Unknown;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public DesktopUsage Usage { get; init; }
 }
 [Flags]
 internal enum DesktopUsage { None = 0, Incoming = 1, Outgoing = 2, Both = Incoming | Outgoing }
+internal enum SharingState { Unknown, Off, Shared, Failed }
 internal enum PortUpdateStatus { None, Pending, Confirmed }
 internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int Port, int LocalPort, string Status, string Desktop, string Detail, bool Live, PortUpdateStatus PortUpdate, string? ReplacementId = null)
 {
@@ -221,8 +232,8 @@ internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int P
     public bool CanOpen => !Self && !PortConflict && ReplacementId == null && CanAct;
     public bool CanChoose => CanOpen || !Self && (PortConflict || ReplacementId != null);
     public string OpenLabel => Self ? Ui.L("ThisPc") : PortConflict || ReplacementId != null ? Ui.L("CardManage") : Action;
-    public bool CanAct => Port > 0 && (Self || PortConflict || !Live || Desktop != "未发布");
-    public string Action => Ui.L(ReplacementId != null ? "RejoinReview" : Port == 0 ? "Pending" : Self ? "Edit" : PortConflict ? "Resolve" : !Live || Desktop == "发布状态未知" ? "Attempt" : CanAct ? "Connect" : "NotShared");
+    public bool CanAct => Port > 0 && (Self || PortConflict || !Live || Desktop is "已发布" or "发布状态未知");
+    public string Action => Ui.L(ReplacementId != null ? "RejoinReview" : Port == 0 ? "Pending" : Self ? "Edit" : PortConflict ? "Resolve" : !Live || Desktop == "发布状态未知" ? "Attempt" : CanAct ? "Connect" : Desktop == "发布失败" ? "ShareError" : "NotShared");
 }
 internal record RemovedDevice(string Id, string? Name)
 {
@@ -233,6 +244,7 @@ internal record RemovedDevice(string Id, string? Name)
 internal record Snapshot(string Id, Settings Settings, ServerOptions? Server, string Network, string Directory, bool Owner, bool Removed, DeviceRow[] Devices, RemovedDevice[] RemovedDevices, string OwnerId)
 {
     public ProfileSummary[] Profiles { get; init; } = [];
+    public FrpcStatus? Frpc { get; init; }
     public Guid ActiveId { get; init; }
     public int Retention { get; init; } = 30;
     public string[] Connections { get; init; } = [];

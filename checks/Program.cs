@@ -181,6 +181,11 @@ internal static partial class Checks
         static string Info(Agent a) { var v = a.View(); return v.Network + "/" + v.Directory + "/" + string.Join(",", v.Devices.Select(x => x.Name + "=" + x.Port + "/" + x.Connection)); }
         try
         {
+            if (args.Length > 2 && args[2] == "frpc")
+            {
+                await CheckFrpc(workspace, root, options);
+                return 0;
+            }
             if (args.Length > 2 && args[2] == "profiles")
             {
                 await CheckProfiles(workspace, root, options, New("B"), portB);

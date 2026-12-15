@@ -200,6 +200,14 @@ public partial class MainWindow
     private bool ConfirmChange(Snapshot current, string target, bool tested)
     {
         if (current.ActiveId == Guid.Empty) return true;
+        string text = current.Alias + "  →  " + target + "\n\n" + (tested ? Ui.L("TargetTested") + "\n" : "") +
+            ImpactText(current);
+        return MessageBox.Show(this, text, Ui.L("ManageServer"), MessageBoxButton.OKCancel, MessageBoxImage.Warning,
+            MessageBoxResult.Cancel) == MessageBoxResult.OK;
+    }
+
+    private static string ImpactText(Snapshot current)
+    {
         string Peer(string id) => current.Devices.FirstOrDefault(x => x.Id == id)?.Name ?? Ui.L("Unknown");
         var impact = ProfileManager.Affected(current).Select(line =>
         {
@@ -211,10 +219,7 @@ public partial class MainWindow
                 _ => Ui.L("ThisPc") + " → " + Peer(pair[1])
             };
         }).ToArray();
-        string text = current.Alias + "  →  " + target + "\n\n" + (tested ? Ui.L("TargetTested") + "\n" : "") +
-            Ui.L("Disconnect") + (impact.Length > 0 ? "\n\n• " + string.Join("\n• ", impact) : "");
-        return MessageBox.Show(this, text, Ui.L("ManageServer"), MessageBoxButton.OKCancel, MessageBoxImage.Warning,
-            MessageBoxResult.Cancel) == MessageBoxResult.OK;
+        return Ui.L("Disconnect") + (impact.Length > 0 ? "\n\n• " + string.Join("\n• ", impact) : "");
     }
 
     private async void ToggleClick(object sender, RoutedEventArgs e) => await Run(async () =>

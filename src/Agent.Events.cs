@@ -25,6 +25,7 @@ internal sealed partial class Agent
             Record(auth ? EventCode.AuthFailed : EventCode.Disconnected, auth ? Severity.Error : Severity.Warn);
         }
         if (view.Settings.Publish && view.Network == "FRP 已连接" && view.Devices[0].Port > 0 &&
+            view.Devices[0].Desktop is "已发布" or "发布失败" &&
             (old?.Settings.Publish != true || old.Devices[0].Desktop != view.Devices[0].Desktop))
         {
             bool ready = view.Devices[0].Desktop == "已发布";

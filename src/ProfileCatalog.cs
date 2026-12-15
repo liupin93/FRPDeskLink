@@ -47,6 +47,7 @@ internal sealed record ServerProfile(Guid Id, string Alias, LocalState State, by
 
 internal sealed record ProfileCatalog(ServerProfile[] Profiles, Guid ActiveId, int Retention = 30, int FormatVersion = 2)
 {
+    public FrpcSelection Frpc { get; init; } = new();
     internal ServerProfile? Find(Guid id) => Profiles.FirstOrDefault(p => p.Id == id);
     internal ProfileCatalog Put(ServerProfile p) => this with
     {

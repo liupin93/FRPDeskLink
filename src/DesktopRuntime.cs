@@ -103,7 +103,9 @@ internal sealed class DesktopRuntime : IAsyncDisposable
             {
                 boot.Prepare();
                 if (Agent is ProfileManager local) local.ShareProfile(boot);
-                await tasks.Change(true);
+                if (tasks is BootTask && Agent.View().Frpc is { Manual: true } component)
+                    await BootTask.AuthorizeComponent(component.Selected.Hash, component.PreviousHash, enable: true);
+                else await tasks.Change(true);
                 registered = true;
                 LoginAction = TrayCommand;
                 boot.Enable(true);

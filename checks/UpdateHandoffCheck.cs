@@ -131,7 +131,11 @@ internal static partial class Checks
                 outage ? "outage restores desktop and previous boot state without user input" : "online update activates desktop and boot payload without further approval");
             if (installed)
             {
-                var current = outage ? profile.Store.Load() : profile.Store.LoadCatalog().Profiles.Single().State;
+                // The old 1.9.x desktop already migrated the fixture before
+                // handing off. Check the actual format without migrating it here.
+                bool oldFormat = outage && InstalledRelease.Read(oldApp).Version < new Version(1, 9, 0);
+                var current = oldFormat ? profile.Store.Load() :
+                    (profile.Store.ReadCatalog() ?? throw new InvalidDataException("missing restored catalog")).Profiles.Single().State;
                 Must(current.Registry.Owner == identity.Id && current.Registry.Find(identity.Id)?.Port == 29747 &&
                     current.Server?.Token == token && !File.Exists(Path.Combine(profile.Root, "device.dat.pending")),
                     "boot data format, identity, port and authentication intact");

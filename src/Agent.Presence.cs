@@ -13,7 +13,8 @@ internal sealed partial class Agent
     private sealed class PeerActivity
     {
         internal long? Contact, Reported;
-        internal bool Offline, Published, CanAssist;
+        internal bool Offline, CanAssist;
+        internal SharingState Sharing;
         internal DesktopUsage Usage;
         internal long PortRevision;
     }
@@ -35,7 +36,7 @@ internal sealed partial class Agent
         pendingRejoins.Remove(id);
         if (report == null) return;
         peer.Reported = peer.Contact;
-        peer.Published = report.Published;
+        peer.Sharing = report.ReportedSharing;
         peer.Usage = report.Usage & DesktopUsage.Both;
         peer.PortRevision = report.AppliedPortRevision;
         peer.CanAssist = report.CanAssist;

@@ -41,12 +41,15 @@ internal sealed record TrayStatus(string ServerName, string Name, string Role, C
         return value[..end] + "…";
     }
 
+    public string Sharing { get; init; } = "";
     internal string HoverText()
     {
         string title = $"FRPDeskLink · {Label}" + (Assistance.Length > 0 ? " · " + Ui.L("TrayHelping") : "") + "\n";
         string server = ServerName.Length == 0 ? "" : Ui.L("Server") + "  ";
         string summary = Count.Length == 0 ? Detail : $"{Ui.L("OtherOnline")}  {Count}";
         string footer = $" · {Role}" + (Usage.Length == 0 ? "" : "\n" + Usage) + (summary.Length == 0 ? "" : "\n" + summary);
+        if (Sharing.Length > 0 && title.Length + server.Length + footer.Length + Sharing.Length <= 110)
+            title = title.TrimEnd() + " · " + Sharing + "\n";
         int room = 127 - title.Length - footer.Length - server.Length - (server.Length == 0 ? 0 : 1);
         string alias = Fit(ServerName, Math.Max(room / 2, room - Name.Length));
         string name = Fit(Name, room - alias.Length);
@@ -65,6 +68,10 @@ internal sealed record TrayStatus(string ServerName, string Name, string Role, C
         string assistance = view.Assisting.Length == 0 ? "" :
             Ui.L("Assisting", string.Join(Ui.English ? ", " : "、", view.Assisting));
         string usage = view.Server == null || view.Removed ? "" : view.Devices.FirstOrDefault(d => d.Self)?.UsageText ?? "";
-        return new(view.Alias, view.Settings.Name, role, connection ?? ConnectionStatus.From(view), count, assistance, usage);
+        var self = view.Server == null || view.Removed ? null : view.Devices.FirstOrDefault(d => d.Self && d.Live);
+        return new(view.Alias, view.Settings.Name, role, connection ?? ConnectionStatus.From(view), count, assistance, usage)
+        {
+            Sharing = self?.Desktop is "已发布" or "未开启共享" or "发布失败" ? Ui.Message(self.Desktop) : ""
+        };
     }
 }

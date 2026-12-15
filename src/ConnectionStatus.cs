@@ -46,7 +46,7 @@ internal sealed record ConnectionStatus(ConnectionTone Tone, string Label, strin
         if (view.Directory == "等待连接") return new(ConnectionTone.Connecting, Ui.L("Connecting"));
         if (view.Directory is not ("设备名单已同步" or "本机是主控"))
             return new(ConnectionTone.Warning, Ui.L("TraySync"), Ui.Message(view.Directory));
-        if (view.Settings.Publish && view.Devices is [{ Desktop: "未发布" }, ..])
+        if (view.Settings.Publish && view.Devices is [{ Desktop: "发布失败" }, ..])
             return new(ConnectionTone.Warning, Ui.L("TrayShareFailed"), Ui.L("TrayCheckSharing"));
         return new(ConnectionTone.Ready, Ui.L("Connected"));
     }

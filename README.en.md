@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.9.2 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.9.2-full-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.9.3 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.9.3-full-win-x64.zip?raw=true)**
 
 Extract the full ZIP into an empty folder and run `FRPDeskLink.exe`. Keep `dotnet`, `tools`, `frpc.exe` and `release.json` together. No system-wide .NET installation is required.
 
@@ -24,7 +24,9 @@ Share the server token only with trusted devices. Desktop sharing is off by defa
 - On first launch, 1.9.0 moves your existing configuration to an active card named **Default server** under **Servers**. The default name follows the display language. Custom names stay as entered. You can save several profiles and run one at a time. Switching tests the target before asking to disconnect. Editing a card keeps its identity and ports. Adding a card creates a separate identity.
 - Open **Devices** to connect or copy addresses. When A connects to B, A shows **Using remote desktop** and B shows **Desktop in use**. Other PCs receive only the activity status of each PC. Choose **Manage server** to edit ports, remove or readmit devices and review registration requests.
 - Open **Logs** between Settings and About. Filter by server, level or date, search, copy or clear entries. You can view history for disabled servers. Logs are encrypted per server and stored by day. Change retention in Settings from the default 30 days to any value from 1 to 99.
-- **About** Select **About** in the sidebar to see the installed version and developer, copy the contact email or open the GitHub, Gitee and license pages.
+- **About** See the app, .NET and selected frpc versions, running status and developer details. Copy the contact email or open the GitHub, Gitee and license pages.
+- **FRP components** In Settings, import a trusted Windows x64 ZIP or matching frpc.exe and frps.exe files. A local test checks compatibility before switching all servers on this PC to a newer version. A failed switch rolls back automatically. You can also restore the bundled version. See [Manage FRP components](docs/UserGuide.en.md#manage-frp-components). Run the checks with `frpc` to exercise import, STCP and recovery.
+- **Sharing status** Upgrade the group to 1.9.3 to distinguish **Sharing off**, **Shared** and **Failed to share** on each PC. Desktop activity is shown separately.
 - **Updates** Existing 1.7.x clients migrate through 1.7.5. From 1.8.0, a new app release specifies the required .NET and frpc versions. When both components are intact and unchanged, the updater downloads only the client ZIP. Approve any boot migration while still connected. On 1.6.x with Start at boot enabled, read the [manual upgrade instructions](docs/UserGuide.en.md) first.
 - **Update sources** Starting in 1.9.1, the updater checks GitHub Raw and Gitee in parallel using the current Windows proxy settings. For each required package it tries the faster direct source first. It uses the GitHub API only if both direct sources fail to provide a valid file. The update button shows the source and progress.
 - **Download recovery** If this PC cannot download, select **Update via group**. The app picks an online helper automatically. The helper shows a status message and streams the ZIP without caching it. Relaying component packages requires 1.7.5 or later on both PCs.

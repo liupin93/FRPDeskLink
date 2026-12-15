@@ -34,6 +34,7 @@ public partial class TrayPanel : Window
         DataContext = status;
         ServerName.Visibility = status.ServerName.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Peers.Visibility = status.Count.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DesktopShare.Visibility = status.Sharing.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         DesktopActivity.Visibility = status.Usage.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Assisting.Visibility = status.Assistance.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         bool expanded = status.Detail.Length != 0;

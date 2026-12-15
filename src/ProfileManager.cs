@@ -4,9 +4,11 @@ namespace DeskLink;
 
 // One lease and one catalog writer for the entire installation. An Agent is
 // disposable; its callbacks can only update its own activation of a profile.
-internal sealed class ProfileManager : IAgent
+internal sealed partial class ProfileManager : IAgent
 {
-    private readonly string directory, binary;
+    private readonly string directory;
+    private readonly FrpcComponents components;
+    private string Binary => components.Resolve(catalog.Frpc.Custom);
     private readonly UpdateFetcher? fetcher;
     private readonly FileStream lease;
     private FileStream? bootLease;
@@ -24,10 +26,10 @@ internal sealed class ProfileManager : IAgent
     internal Agent? Running => Volatile.Read(ref active);
 
     internal ProfileManager(string root, string exe, BootProfile? shared = null, bool background = false,
-        UpdateFetcher? fetcher = null, bool deferUpgrade = false)
+        UpdateFetcher? fetcher = null, bool deferUpgrade = false, string? componentRoot = null)
     {
         directory = root;
-        binary = exe;
+        components = new(componentRoot ?? root, exe);
         this.fetcher = fetcher;
         Directory.CreateDirectory(root);
         lease = new FileStream(Path.Combine(root, "device.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -41,20 +43,30 @@ internal sealed class ProfileManager : IAgent
             var userRoot = background ? Directory.GetParent(root)!.FullName : root;
             if (!background) BootProfile.ProtectDirectory(Path.Combine(userRoot, "Logs"), shared != null);
             logs = new LogService(userRoot, catalog.Retention);
+            PrepareComponent();
             if (catalog.Find(catalog.ActiveId) is { } current)
             {
-                active = CreateAgent(current);
-                active.Start();
+                if (catalog.Frpc.FirstConnection && !current.State.Registry.Blocked(current.DeviceId))
+                {
+                    commands.Wait();
+                    changing = true;
+                    _ = Task.Run(() => StartTrial(current));
+                }
+                else
+                {
+                    active = CreateAgent(current);
+                    active.Start();
+                }
                 logs.Record(current, EventCode.Enabled);
             }
         }
-        catch { bootLease?.Dispose(); lease.Dispose(); throw; }
+        catch { pinned?.Dispose(); bootLease?.Dispose(); lease.Dispose(); throw; }
     }
 
-    private Agent CreateAgent(ServerProfile profile)
+    private Agent CreateAgent(ServerProfile profile, string? exe = null)
     {
         Agent? instance = null;
-        instance = new Agent(directory, binary, null, fetcher, profile.State, next =>
+        instance = new Agent(directory, exe ?? Binary, null, fetcher, profile.State, next =>
         {
             lock (sync)
             {
@@ -120,6 +132,8 @@ internal sealed class ProfileManager : IAgent
         return current with
         {
             ActiveId = snapshot.ActiveId, Retention = snapshot.Retention,
+            Frpc = new(snapshot.Frpc.Custom ?? components.Bundle, components.Bundle.Version,
+                snapshot.Frpc.Custom != null, !switching && agent?.ClientRunning == true, rolledBack, snapshot.Frpc.Previous?.Hash),
             Profiles = snapshot.Profiles.OrderByDescending(p => p.Id == snapshot.ActiveId).Select(p => p.Summary).ToArray(),
             LogRevision = logs.Revision, LogError = logs.Error
         };
@@ -147,6 +161,8 @@ internal sealed class ProfileManager : IAgent
             if (cmd.ProfileId != Guid.Empty && item == null) return new(false, "未找到服务器。");
             switch (cmd.Op)
             {
+                case "frpc-probe": return await ProbeComponent(current, cmd);
+                case "frpc-apply": return await ApplyComponent(current, cmd);
                 case "probe": return await Probe(item, cmd);
                 case "save-profile": return await Edit(item, cmd);
                 case "activate" when item != null:
@@ -224,7 +240,7 @@ internal sealed class ProfileManager : IAgent
         if (item != null) logs.Record(item, EventCode.Probing, Severity.Debug);
         try
         {
-            var result = await FrpProcess.Probe(directory, binary, server, cancel.Token);
+            var result = await ProbeSelected(server, cancel.Token);
             if (!result.Ok) result = result with { Port = (int)started.ElapsedMilliseconds };
             if (result.Ok) proof = (cmd.ProbeId, cmd.ProfileId, server, Environment.TickCount64);
             var code = result.Ok ? EventCode.Passed : result.Message switch
@@ -323,8 +339,7 @@ internal sealed class ProfileManager : IAgent
                 // confirming an edit. Never overwrite the newer roster or tickets.
                 if (edited != null && previous?.State != edited)
                     throw new InvalidOperationException("当前会话已变化，请重新确认。");
-                candidate = CreateAgent(target);
-                await candidate.VerifyStartup();
+                candidate = await VerifiedAgent(target);
             }
             lock (sync)
             {
@@ -383,7 +398,7 @@ internal sealed class ProfileManager : IAgent
             if (catalog.Find(catalog.ActiveId) is { } item) logs.Record(item, EventCode.Stopped);
             await logs.DisposeAsync();
             try { store.DiscardUpgrade(); }
-            finally { bootLease?.Dispose(); lease.Dispose(); }
+            finally { pinned?.Dispose(); bootLease?.Dispose(); lease.Dispose(); }
         }
         finally { commands.Release(); }
     }

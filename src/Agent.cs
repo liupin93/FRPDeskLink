@@ -70,16 +70,25 @@ internal sealed partial class Agent : IAgent
 
     // Before committing a switch, check the actual node and controller endpoints.
     // Do not contact the directory until the new catalog is durable.
-    internal async Task VerifyStartup()
+    internal bool ClientRunning => frp.Running;
+    internal async Task VerifyStartup(bool component = false)
     {
         using var deadline = new CancellationTokenSource(10_000);
+        long? healthy = null;
         try
         {
             while (true)
             {
                 await frp.Update(state, Id, control.Port, desktop.Port, deadline.Token);
-                if (state.Registry.Blocked(Id) || frp.Online && (state.Registry.Owner != Id || frp.DirectoryActive) &&
-                    (!state.Settings.Publish || state.Registry.Find(Id) == null || frp.Published)) return;
+                if (state.Registry.Blocked(Id)) return;
+                if (frp.Online && (state.Registry.Owner != Id || frp.DirectoryActive) &&
+                    (!state.Settings.Publish || state.Registry.Find(Id) == null || frp.Published))
+                {
+                    healthy ??= Environment.TickCount64;
+                    if (!component || Environment.TickCount64 - healthy >= 2000) return;
+                }
+                else healthy = null;
+                if (component && frp.UnexpectedExit) throw new InvalidDataException("FRP 组件启动失败，已恢复原版本。");
                 await Task.Delay(250, deadline.Token);
             }
         }
@@ -259,7 +268,7 @@ internal sealed partial class Agent : IAgent
                             new(RegistrarName: owner.Name, Registrar: owner.Id),
                         "presence" when allowed => new(CanAssist: true, Published: state.Settings.Publish && frp.Published,
                             AppliedPortRevision: frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0)
-                            { Usage = DesktopState(Id, omitPeer: id) },
+                            { Sharing = LocalSharing, Usage = DesktopState(Id, omitPeer: id) },
                         "goodbye" when allowed => new(),
                         _ => new(false, "设备未获准连接。")
                     };
@@ -492,6 +501,9 @@ internal sealed partial class Agent : IAgent
         }
         finally { End(id, session); }
     }
+    private SharingState LocalSharing => !state.Settings.Publish ? SharingState.Off :
+        !frp.Online ? SharingState.Unknown : frp.Published ? SharingState.Shared :
+        frp.ShareFailed ? SharingState.Failed : SharingState.Unknown;
     public Snapshot View()
     {
         lock (gate)
@@ -507,14 +519,20 @@ internal sealed partial class Agent : IAgent
                 var relay = DesktopState(d.Id);
                 bool reported = Recent(seen?.Reported, now);
                 bool live = self ? !suspended && frp.Online && d.Port != 0 : relay != DesktopUsage.None || Recent(seen?.Contact, now);
-                bool? pub = self ? frp.Published : (relay & DesktopUsage.Incoming) != 0 ? true : reported ? seen!.Published : null;
+                var sharing = !live ? SharingState.Unknown : self ? LocalSharing : reported ? seen!.Sharing :
+                    (relay & DesktopUsage.Incoming) != 0 ? SharingState.Shared : SharingState.Unknown;
                 var usage = relay | (reported ? seen!.Usage : DesktopUsage.None);
                 int local = state.Mappings.GetValueOrDefault(d.Id); if (local == 0) local = d.Port;
                 long applied = self ? (frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0) : seen?.PortRevision ?? 0;
                 var portUpdate = d.PortRevision == 0 ? PortUpdateStatus.None : applied == d.PortRevision ? PortUpdateStatus.Confirmed : PortUpdateStatus.Pending;
                 string status = suspended ? "已移除" : live ? "在线" : seen?.Offline == true ? "离线" : "状态未知";
                 if (!suspended && d.Port == 0) status = state.Server == null ? "待设置" : self ? "等待登记" : "暂不可达";
-                return new DeviceRow(d.Id, d.Name, self, d.Id == roster.Owner, d.Port, local, status, !live || pub == null ? "发布状态未知" : pub.Value ? "已发布" : "未发布",
+                string desktop = sharing switch
+                {
+                    SharingState.Shared => "已发布", SharingState.Off => "未开启共享",
+                    SharingState.Failed => "发布失败", _ => "发布状态未知"
+                };
+                return new DeviceRow(d.Id, d.Name, self, d.Id == roster.Owner, d.Port, local, status, desktop,
                     portErrors.GetValueOrDefault(d.Id) ?? mappings.GetValueOrDefault(d.Id)?.Failure ?? "", live, portUpdate, PendingRejoin(d.Id))
                     { Usage = live ? usage : DesktopUsage.None, CanAssist = reported && seen!.CanAssist };
             }).ToArray();

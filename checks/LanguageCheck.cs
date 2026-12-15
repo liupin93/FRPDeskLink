@@ -43,7 +43,10 @@ internal static partial class Checks
 
     private static void CheckTrayMessages()
     {
-        DeviceRow local = new("A", "WORK-A", true, true, 7001, 7001, "在线", "未发布", "", true, PortUpdateStatus.None);
+        DeviceRow local = new("A", "WORK-A", true, true, 7001, 7001, "在线", "未开启共享", "", true, PortUpdateStatus.None);
+        Must(new Response().ReportedSharing == SharingState.Unknown &&
+            new Response(Published: true).ReportedSharing == SharingState.Shared &&
+            new Response { Sharing = SharingState.Failed }.ReportedSharing == SharingState.Failed, "legacy and explicit sharing reports");
         Snapshot view = new("A", new(local.Name), new("localhost", 7000, ""), "FRP 已连接", "本机是主控", true, false, [local], [], "A");
         foreach (var choice in new[] { LanguageChoice.English, LanguageChoice.Chinese })
         {
@@ -62,7 +65,10 @@ internal static partial class Checks
                 incoming.Connection.Contains(inUse.Usage) && !inUse.HoverText().Contains(remote.UsageText),
                 "local tray activity and pending port stay visible together " + choice);
             var ready = TrayStatus.From(view);
-            var sharing = TrayStatus.From(view with { Settings = new(local.Name, Publish: true) });
+            var failed = local with { Desktop = "发布失败", Self = false };
+            Must(!failed.CanAct && failed.StatusLine == (Ui.English ? "Online · Failed to share" : "在线 · 发布失败") &&
+                local.StatusLine == (Ui.English ? "Online · Sharing off" : "在线 · 未开启共享"), "sharing states in both languages");
+            var sharing = TrayStatus.From(view with { Settings = new(local.Name, Publish: true), Devices = [failed with { Self = true }] });
             var login = TrayStatus.From(view with { Network = "FRP 认证失败，请核对服务器令牌" });
             var review = TrayStatus.From(view with { Owner = false, Directory = Agent.RejoinRequested, Devices = [local with { Port = 0 }] });
             Must(ready.Label == Ui.L("Connected") && ready.Count == Ui.L("Count", 0) && ready.Detail == "" &&

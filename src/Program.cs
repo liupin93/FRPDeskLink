@@ -10,6 +10,20 @@ internal static class Program
     {
         if (args.SequenceEqual(new[] { "--version" })) { Console.WriteLine("FRPDeskLink " + typeof(Program).Assembly.GetName().Version); return 0; }
         Guid? migration = null;
+        if (args is ["--approve-frpc" or "--register-boot", var sid, "en" or "zh", var hash, var keep])
+        {
+            Ui.Use(args[2] == "en" ? LanguageChoice.English : LanguageChoice.Chinese);
+            try
+            {
+                var owner = new SecurityIdentifier(sid);
+                if (!owner.IsAccountSid()) return 2;
+                BootTask.Configure(owner, true, component: hash, keep: keep == "-" ? null : keep,
+                    componentOnly: args[0] == "--approve-frpc");
+                return 0;
+            }
+            catch (OperationCanceledException) { return 5; }
+            catch (Exception) { return 4; }
+        }
         if (args is ["--refresh-boot", _, ("en" or "zh"), var sessionId] &&
             Guid.TryParseExact(sessionId, "N", out var parsed))
         {

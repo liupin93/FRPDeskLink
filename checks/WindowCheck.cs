@@ -105,7 +105,12 @@ internal static partial class WindowCheck
                 surface.Arrange(new Rect(surface.DesiredSize));
                 surface.UpdateLayout();
                 var right = panel.OnlineCount.TranslatePoint(new Point(panel.OnlineCount.ActualWidth, 0), surface).X;
-                if (panel.ServerName.Text != view.Alias || panel.ServerName.ActualWidth < 245 ||
+                var shareLeft = panel.DesktopShare.TranslatePoint(new Point(), surface).X;
+                var nameRight = panel.ServerName.TranslatePoint(new Point(panel.ServerName.ActualWidth, 0), surface).X;
+                if (panel.ServerName.Text != view.Alias || panel.ServerName.ActualWidth < 150 ||
+                    panel.DesktopShare.Text != status.Sharing || panel.DesktopShare.ActualHeight > 22 ||
+                    panel.ServerName.ActualWidth + panel.DesktopShare.ActualWidth < 245 ||
+                    (status.Sharing.Length > 0 && (shareLeft < nameRight || shareLeft + panel.DesktopShare.ActualWidth > panel.Width - 15)) ||
                     panel.DeviceName.ActualWidth < 35 || panel.Role.ActualWidth < 25 ||
                     panel.Connection.ActualHeight > 25 || right > panel.Width - 15 ||
                     panel.DesktopActivity.Visibility != (status.Usage.Length == 0 ? Visibility.Collapsed : Visibility.Visible) ||
@@ -232,6 +237,7 @@ internal static partial class WindowCheck
                     Click("Apply");
                     await Until(() => window.Notice.Text.Contains("99"), "retention above 99 rejected");
                     window.Days.Text = "30";
+                    if (!clearData) CheckScale(window, window.SettingsPage);
                     Capture("settings-en");
                     Click("AboutNav");
                     await Until(() => window.AboutPage.IsVisible && window.AboutPage.Title.Text == "About" &&
@@ -426,7 +432,10 @@ internal static partial class WindowCheck
                     int peerPid = Checks.FrpcPid(((ProfileManager)remote).Running!);
                     Press(peerWindow.AboutNav);
                     await Until(() => peerWindow.AboutPage.IsVisible && peerWindow.AboutPage.Title.Text == "关于" &&
-                        peerWindow.AboutPage.VersionLabel.Text == peerWindow.UpdateTitle.Text, "About shows the installed version");
+                        peerWindow.AboutPage.VersionLabel.Text == peerWindow.UpdateTitle.Text &&
+                        peerWindow.AboutPage.ClientLabel.Text.Contains(remote.View().Frpc!.Selected.Version.ToString()) &&
+                        peerWindow.AboutPage.ClientLabel.Text.Contains("运行中") &&
+                        peerWindow.AboutPage.RuntimeLabel.Text == Environment.Version.ToString(3), "About shows the actual runtime and active component");
                     Capture("about-minimum", peerWindow);
                     peerWindow.Width = 1020; peerWindow.Height = 670;
                     await Task.Delay(300);
@@ -437,7 +446,9 @@ internal static partial class WindowCheck
                     peerWindow.LanguagePicker.SelectedIndex = (int)LanguageChoice.English;
                     await Until(() => about.Title.Text == "About" && peerWindow.Network.Text == "Home · FRP connected", "live About localization");
                     Press(peerWindow.SettingsNav);
-                    await Until(() => peerWindow.SettingsPage.IsVisible, "English settings from About");
+                    await Until(() => peerWindow.SettingsPage.IsVisible && peerWindow.ImportFrp.IsEnabled &&
+                        !peerWindow.ResetFrp.IsEnabled && peerWindow.FrpHealth.Text == "Running" &&
+                        peerWindow.FrpSelectedVersion.Text == peerWindow.FrpBundledVersion.Text, "English component settings from About");
                     Press(peerWindow.AboutNav);
                     await Until(() => about.IsVisible && peerWindow.Notice.Text == "", "English About from settings");
                     CheckNavigation(peerWindow);
@@ -564,6 +575,7 @@ internal static partial class WindowCheck
                     }
                     CheckTrayEdge();
                     if (panel.ActualHeight > 195 || panel.ServerName.Text != "Home" || panel.DeviceName.Text != "WORK-A" ||
+                        !panel.DesktopShare.IsVisible || !tray.Text.Contains(panel.DesktopShare.Text) ||
                         !tray.Text.Contains("Home\nWORK-A · 主控") || !tray.Text.EndsWith("2 台") ||
                         !tray.Text.StartsWith("FRPDeskLink · 已连接"))
                         throw new Exception("compact status and hover text");

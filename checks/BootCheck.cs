@@ -135,6 +135,10 @@ internal static partial class Checks
             bool staysStopped = false;
             try { _ = new DesktopRuntime(data, exe, startup, scheduler, attach: true); } catch (StoppedAtLoginException) { staysStopped = true; }
             Must(staysStopped, "login cannot relaunch an explicitly stopped instance");
+            var bundle = new FrpcComponents(data, exe).Bundle;
+            FrpcComponents.Stage(data, exe, bundle.Hash);
+            FrpcComponents.Stage(boot.Root, exe, bundle.Hash);
+            boot.Store.SaveCatalog(boot.Store.LoadCatalog() with { Frpc = new(bundle) });
             var originalKey = boot.ReadKey();
             string keyPath = Path.Combine(boot.Root, "channel.key");
             Must(File.ReadAllBytes(keyPath).Length > 32, "IPC key encrypted on first setup");
@@ -156,6 +160,8 @@ internal static partial class Checks
             using var connection = await OpenMapped(port, 0x41, "127.0.0.2");
             File.WriteAllText(Path.Combine(data, "managed.json"), server.Token);
             var first = new DesktopRuntime(data, exe, startup, scheduler, attach: true);
+            Must(first.Agent.View().Frpc is { Manual: true, Running: true } reported &&
+                reported.Selected == bundle, "tray sees the worker's selected executable and running status");
             Must(!Directory.EnumerateFiles(data, "*.json*", SearchOption.AllDirectories).Any(), "tray attach cleans idle user-profile JSON");
             Must(first.Agent is BackgroundClient && first.Agent.Id == ownerId && first.Agent.View().Owner && first.Agent.View().Server!.Token == "", "tray attaches to existing owner and receives no server secret");
             Must(TrayStatus.From(first.Agent.View()).Usage == Ui.L("DesktopIncoming") &&

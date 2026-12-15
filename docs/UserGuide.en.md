@@ -18,6 +18,18 @@ Each Windows user has their own preference in `%LOCALAPPDATA%\FRPDeskLink\ui-lan
 
 Select **About** in the sidebar to see the installed version, developer and email address. Select the copy icon beside the email address to copy it. The GitHub, Gitee and Apache License 2.0 links open in your default browser. Visiting **About** and returning to **Settings** preserves unsaved fields. Use the version button at the bottom left to check for updates.
 
+## Manage FRP components
+
+About shows the .NET runtime and the active frpc version, including the worker running before sign-in. When stopped, the selected version is shown. Compare it with the bundled version under **Settings → FRP components**.
+
+1. Run the app without elevation. Click **Import components**. Choose a Windows x64 ZIP containing one frpc.exe and frps.exe pair, or select the two EXEs separately. Self-built binaries are supported. Both must report the same three-part numeric version, newer than the current selection.
+2. Check the source and SHA-256 hashes before consenting. Both programs run. Compatibility checks cannot establish safety. Only use trusted builds because frpc receives server credentials.
+3. A temporary frps listens on loopback to test login, configuration reload and bidirectional STCP traffic. The app ignores configuration files in the ZIP, removes the temporary frps and keeps the import local to this PC.
+4. With Start at boot enabled, grant administrator approval before the switch. When a server is active, the app tests login and lists affected sessions. Cancel to keep your connection. Switching restarts local connections. You may need to reconnect Remote Desktop.
+5. All servers on this PC use the selected frpc. With no active server, the local test and your confirmation activate it. The first real connection checks compatibility again. Failed switches automatically roll back. **Restore bundled version** is also available.
+
+Imported components live in the user data directory under `FrpcComponents`. The boot task uses an approved protected copy. Keep the original `frpc.exe` and `release.json` in the installation. App updates take over only when the bundled client is newer and passes verification. Clearing user data removes manual imports.
+
 ## Manage servers
 
 New installations start on **Servers**. A configured older installation is automatically converted into one active card named **Default server**. This default name follows the display language. Custom names stay as entered. The conversion retains the identity, role, roster, removals, ports, mappings and recovery information. Automatic updates keep the previous data format until startup succeeds. After migration, avoid editing the data with an older app. An active server opens on **Devices** at launch.
@@ -53,6 +65,8 @@ Starting in 1.9.2, **Devices** shows desktop activity below the connection statu
 An observer C receives each PC’s status without the identity of its connection partner. Upgrade all three PCs to 1.9.2 or later for C to see both sides. This status covers desktop channels through FRPDeskLink. It cannot tell whether someone has signed in to Windows or is actively using the keyboard. Desktop availability checks and update transfers do not count. A's sharing settings still determine whether B can connect back. If a PC is online and its sharing status is unknown, you can try connecting.
 
 The app tracks device list sync separately from desktop connections. A brief sync timeout does not immediately trigger a warning. If sync keeps failing while the controller is still reachable, the app shows **Device list sync interrupted. Retrying.** If the app also loses contact with the controller, it reports the controller as unavailable. Other PCs can continue using their existing desktop channels.
+
+From 1.9.3 the controller and other clients display each computer's sharing status in their own UI language. Older clients and stale reports may leave the reason unknown. You can still try connecting. Outgoing sessions do not change the local sharing setting.
 
 ## Understand the controller
 
@@ -188,7 +202,8 @@ To reset this PC, select **Clear local data and exit…**, review the warning an
 | Symptom | What to check |
 |---|---|
 | FRP is connected but the controller is unavailable | Confirm the controller is online, the server and credentials match and the device has permission to join. Keep only one controller. |
-| Online · Private | Enable desktop sharing on the target and save. Check Windows Remote Desktop there. |
+| Online · Sharing off | Enable desktop sharing on the target under Servers → Manage → This PC. |
+| Online · Failed to share | Sharing is enabled but the FRP desktop endpoint is unavailable. Check that server's logs and publishing settings. |
 | Shared but unable to connect | Check the target's RDP listener and network. If Windows asks for credentials, check the account and its sign-in permissions on the target. |
 | Port in use | Choose **Manage server** on the connecting PC, set a free local port and copy the updated address. |
 | Offline until sign-in | Check the boot task, network availability before sign-in and the last task result. |

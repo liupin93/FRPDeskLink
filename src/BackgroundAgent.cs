@@ -62,6 +62,7 @@ internal sealed class BackgroundAgent(BootProfile profile, string exe, SecurityI
         if (!profile.Enabled || !profile.Exists) throw new InvalidDataException("未启用开机任务或缺少设备数据。");
         using var stop = new CancellationTokenSource();
         await using var agent = new ProfileManager(profile.Root, exe, background: true,
+            componentRoot: BootProfile.User == BootProfile.LocalService ? BootTask.DirectoryFor(owner) : null,
             fetcher: (query, ct) => UpdateBridge.FromTray(channel, query, ct));
         profile.UpgradeKey();
         profile.SetStopped(false);
@@ -161,6 +162,7 @@ internal sealed class BackgroundClient(BootProfile profile) : IAgent
             Volatile.Write(ref latest, previous with
             {
                 Network = "后台连接中断", Directory = "未收到后台响应，请重新打开程序", Assisting = [],
+                Frpc = null,
                 Devices = previous.Devices.Select(d => d with { Live = false, Status = "状态未知", Desktop = "发布状态未知", Usage = DesktopUsage.None }).ToArray()
             });
         }

@@ -40,8 +40,12 @@
       </Grid>
       <Border Margin="14,0" Height="1" Background="{StaticResource Divider}"/>
       <StackPanel Margin="16,9,16,0">
-        <TextBlock x:Name="ServerName" Text="{Binding ServerName}" ToolTip="{Binding ServerName}"
-                   FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,0,2"/>
+        <DockPanel>
+          <TextBlock x:Name="DesktopShare" DockPanel.Dock="Right" Text="{Binding Sharing}" Visibility="Collapsed"
+                     Foreground="{StaticResource Secondary}" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="ServerName" Text="{Binding ServerName}" ToolTip="{Binding ServerName}"
+                     FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,0,2"/>
+        </DockPanel>
         <DockPanel ToolTip="{Binding Identity}" HorizontalAlignment="Left" TextBlock.FontSize="13" TextBlock.Foreground="{StaticResource Secondary}">
           <TextBlock x:Name="Role" DockPanel.Dock="Right" Margin="5,0,0,0" Text="{Binding Role, StringFormat='· {0}'}"/>
           <TextBlock x:Name="DeviceName" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>

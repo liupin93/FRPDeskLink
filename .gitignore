@@ -38,6 +38,9 @@ FRPDeskLink-Signing/
 !/dist/full/FRPDeskLink-v1.9.1-full-win-x64.zip
 !/dist/client/FRPDeskLink-v1.9.2-win-x64.zip
 !/dist/full/FRPDeskLink-v1.9.2-full-win-x64.zip
+!/dist/client/FRPDeskLink-v1.9.3-win-x64.zip
+!/dist/full/FRPDeskLink-v1.9.3-full-win-x64.zip
+**/FrpcComponents/
 **/.FRPDeskLink-update-*/
 
 # Local FRP binaries, design material and environment-specific reports.
