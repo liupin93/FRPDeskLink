@@ -14,7 +14,8 @@ internal enum EventCode : byte
     Approved, PortChanged, PortConfirmed, PortConflict, DesktopIn, DesktopOut, DesktopEnd, DesktopFailed,
     Helping, HelpEnd, HelpAborted, Requesting, RequestFailed, Stopped, ProcessExit, SyncRetry, Unreadable, ShareFailed, RdpUnavailable, DesktopTimeout, DesktopAuth, NotRdp, DesktopUnavailable,
     ConnectionError, OwnerUnavailable, TestTimeout, TestAuth, TestTls, TestUnreachable, RejoinPending, EntryRebuilt, ShareReady,
-    ComponentChanged, ComponentRestored, ComponentRejected
+    ComponentChanged, ComponentRestored, ComponentRejected,
+    AdminConflict, VisitorConflict, InternalExhausted, RecoveryDeferred, InternalRestored, RestrictedPort, DesktopExhausted
 }
 
 internal sealed record LogEntry(DateTimeOffset At, Severity Level, EventCode Code, uint Peer = 0, int Value = 0, int Repeats = 1)

@@ -179,7 +179,8 @@ public partial class MainWindow : Window
         LocalName.Text = data.Settings.Name;
         string prefix = data.Alias.Length == 0 ? "" : data.Alias + " · ";
         var connection = ConnectionStatus.From(data);
-        Network.Text = data.Server == null ? connection.Label : prefix + Ui.Message(data.Network);
+        Network.Text = data.Server == null ? connection.Label : prefix + (data.Recovery == null ? Ui.Message(data.Network) : connection.Label);
+        Network.ToolTip = connection.Detail.Length == 0 ? null : connection.Detail;
         SyncState.Text = data.Server == null ? connection.Detail : prefix + Ui.Message(data.Directory);
         RefreshTray(connection);
         EmptyDevices.Content = Ui.L(data.Profiles.Length == 0 ? "AddServer" : "GoServers");
@@ -323,7 +324,9 @@ public partial class MainWindow : Window
         DetailPanel.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
         if (row == null) return;
         DeviceTitle.Text = row.Name + "  ·  " + row.Connection;
-        DeviceAddress.Text = row.Address + "   " + row.AddressHint;
+        DeviceTitle.ToolTip = row.Connection;
+        DeviceAddress.Text = row.Address + "   " + (row.PortConflict ? row.Explanation : row.AddressHint);
+        DeviceAddress.ToolTip = row.Explanation.Length == 0 ? null : row.Explanation;
         Copy.IsEnabled = row.LocalPort > 0 && !row.PortConflict;
         OpenDesktop.IsEnabled = row.CanOpen;
         OpenDesktop.Visibility = row.Self ? Visibility.Collapsed : Visibility.Visible;
@@ -358,7 +361,10 @@ public partial class MainWindow : Window
             return;
         }
         string issue = "";
-        if (!int.TryParse(EditPort.Text, out int p) || p is < 1 or > 65535) issue = Ui.L("Range");
+        if (!int.TryParse(EditPort.Text, out int p) || !DesktopPorts.Allowed(p))
+            issue = selected.OutsideRange && EditPort.Text.Length == 0 ? Ui.L("ChangeMapping") :
+                DesktopPorts.Legacy(p) && p == (EditingPublishedPort ? selected.Port : selected.LocalPort)
+                ? Ui.L("LegacyPort") : Ui.Message(DesktopPorts.Range);
         else if (data.Devices.FirstOrDefault(x => x.Id != selected.Id && (x.Port == p || !selected.Self && !x.Self && x.LocalPort == p)) is { } taken)
             issue = Ui.L("BusyPort", p, taken.Name);
         else if (!selected.Self && (p == data.Settings.Target || (data.Server?.LegacyPorts ?? []).Contains(p))) issue = Ui.L("Reserved");
@@ -370,7 +376,7 @@ public partial class MainWindow : Window
             PortUpdateStatus.Confirmed => Ui.L("Confirmed", selected.Port),
             _ => Ui.L("RestartHint")
         };
-        PortHint.Text = issue != "" ? issue : selected.Detail != "" ? Ui.Message(selected.Detail) : selected.Self ?
+        PortHint.Text = issue != "" ? issue : selected.Detail != "" || selected.OutsideRange ? selected.Explanation : selected.Self ?
             Ui.L("SelfAddress", selected.Port, selected.Name) :
             EditingPublishedPort ? publishedHint :
             Ui.L("PeerAddress", selected.Address, selected.Name);

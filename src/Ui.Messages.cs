@@ -43,6 +43,10 @@ internal sealed partial class Ui
         ["重新登记请求已变化或过期，请刷新后核对。"] = "The registration request changed or expired. Refresh and check again.",
         ["登记设备数已达 256 台。"] = "The group has reached the limit of 256 devices.",
         ["起始端口以上已没有可用端口。"] = "No ports are available at or above the starting port.",
+        [DesktopPorts.Range] = "Desktop access ports must be between 7001 and 7999. STCP access ports from 8000 are reserved for FRPLINK.",
+        [DesktopPorts.Start] = "Set the starting port to a value between 7001 and 7999 before assigning new ports.",
+        [DesktopPorts.Exhausted] = "No available desktop access ports. Adjust the starting port.",
+        [DesktopPorts.InternalExhausted] = "No available internal communication ports.",
         ["此设备未获准访问桌面。"] = "This device is not authorized to access the desktop.",
         ["对端 RDP 未监听，请检查远程桌面设置和实际 RDP 端口。"] = "RDP is not listening on the other PC. Check Remote Desktop and the RDP port on that PC.",
         ["上次连接桌面通道超时，请检查网络后重试。"] = "The last desktop connection timed out. Check your network and try again.",
@@ -156,6 +160,7 @@ internal sealed partial class Ui
         (@"^本地端口 (\d+) 已由旧入口或桌面服务保留$", "Local port $1 is reserved for an existing mapping or RDP."),
         (@"^本地端口 (\d+) 被占用或不可绑定$", "Local port $1 is in use or unavailable."),
         (@"^本地端口 (\d+) 已被占用，原端口仍有效。$", "Local port $1 is in use. The previous port remains active."),
+        (@"^本地端口 (\d+) 已被 (.+) 占用，原端口仍有效。$", "Local port $1 is in use by $2. The previous port remains active."),
         (@"^请核对数据目录中的 (.+)，它是链接、目录或只读文件。$", "Check $1 in the data folder. It is a link, folder or read-only file."),
         (@"^模板含暂不支持的设置：(.+)。原文件未修改。$", "Unsupported setting “$1”. The original file was not changed.")
     ];

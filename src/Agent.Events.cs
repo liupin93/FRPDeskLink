@@ -7,6 +7,8 @@ internal sealed partial class Agent
     {
         var old = previous;
         previous = view;
+        if (view.Directory == DesktopPorts.Exhausted && old?.Directory != view.Directory)
+            Record(EventCode.DesktopExhausted, Severity.Warn);
         if (frp.UnexpectedExit) Record(EventCode.ProcessExit, Severity.Error);
         if (old?.Network != view.Network)
         {
@@ -50,7 +52,10 @@ internal sealed partial class Agent
             if (prior != null && prior.Port != row.Port) Record(EventCode.PortChanged, peer: row.Id, value: row.Port);
             if (row.PortUpdate == PortUpdateStatus.Confirmed && prior?.PortUpdate != row.PortUpdate)
                 Record(EventCode.PortConfirmed, peer: row.Id, value: row.Port);
-            if (row.PortConflict && prior?.Detail != row.Detail) Record(EventCode.PortConflict, Severity.Error, row.Id, row.LocalPort);
+            if (row.OutsideRange && prior?.OutsideRange != true)
+                Record(EventCode.RestrictedPort, Severity.Warn, row.Id, row.Port);
+            else if (!row.OutsideRange && row.PortConflict && prior?.Detail != row.Detail)
+                Record(EventCode.PortConflict, Severity.Error, row.Id, row.LocalPort);
         }
     }
 }

@@ -108,7 +108,7 @@ internal static partial class Checks
             using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(startup);
             key.SetValue("FRPDeskLink", "old --tray");
             var desktop = new DesktopRuntime(data, exe, startup, scheduler);
-            var settings = new Settings("MASTER", 28421, targetPort, true);
+            var settings = new Settings("MASTER", 7821, targetPort, true);
             var probe = Guid.NewGuid();
             Must((await desktop.Agent.Execute(new("probe", Server: server, ProbeId: probe))).Ok, "boot server login");
             var profile = (await desktop.Agent.Execute(new("save-profile", Alias: "Office", Settings: settings, Server: server, MakeOwner: true, ProbeId: probe))).ProfileId;
@@ -127,7 +127,7 @@ internal static partial class Checks
             using var clientHttp = MockUpdates();
             await using var peer = new Agent(Path.Combine(root, "member"), exe, IPAddress.Parse("127.0.0.2"),
                 fetcher: new UpdateFeed(clientHttp).FetchForPeer);
-            Must((await peer.Execute(new("settings", Settings: new("CLIENT", 28422, targetPort, true), Server: server))).Ok, "enroll member after switching data writer");
+            Must((await peer.Execute(new("settings", Settings: new("CLIENT", 7822, targetPort, true), Server: server))).Ok, "enroll member after switching data writer");
             bool Online() => peer.View().Devices.Any(x => x.Id == ownerId && x.Live && x.Desktop == "已发布");
             await Wait("roster written after enable", () => Online() && boot.Store.LoadCatalog().Find(profile)!.State.Registry.Find(peer.Id) != null);
             await desktop.DisposeAsync();
@@ -175,7 +175,7 @@ internal static partial class Checks
             var second = new DesktopRuntime(data, exe, startup, scheduler, attach: true);
             Must(second.Agent is BackgroundClient && (await second.Agent.Execute(new("test", peer.Id, ProfileId: profile))).Ok, "second login uses the same background agent, desktop test via IPC");
             await CheckData(connection, "session survives reconnect to worker");
-            Must((await second.Agent.Execute(new("save-profile", ProfileId: profile, Alias: "Office", Settings: settings with { Start = 28481 }, Server: server with { Token = "" }))).Ok, "tray updates live settings via IPC");
+            Must((await second.Agent.Execute(new("save-profile", ProfileId: profile, Alias: "Office", Settings: settings with { Start = 7881 }, Server: server with { Token = "" }))).Ok, "tray updates live settings via IPC");
             scheduler.Reject = true;
             try { await second.ClearDataAndStop(); throw new Exception("expected canceled removal"); }
             catch (InvalidOperationException e) when (e.Message == "synthetic cancellation") { }
@@ -187,7 +187,7 @@ internal static partial class Checks
             await second.DisposeAsync();
             await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
             var restored = new Storage(data).LoadCatalog().Find(profile)!.State;
-            Must(worker.ExitCode == 0 && !boot.Exists && restored.Settings.Start == 28481 && restored.Registry.Owner == ownerId &&
+            Must(worker.ExitCode == 0 && !boot.Exists && restored.Settings.Start == 7881 && restored.Registry.Owner == ownerId &&
                 restored.Registry.Find(peer.Id) != null, "explicit exit stops worker and restores newest user profile");
             return 0;
         }

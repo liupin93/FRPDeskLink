@@ -167,6 +167,11 @@
                   </Style.Triggers></Style></Viewbox.Style>
                   <TextBlock Text="{Binding UsageText}" Foreground="#087568" FontWeight="SemiBold" FontSize="12" Margin="0,2,0,0"/>
                 </Viewbox>
+                <TextBlock Text="{Binding Notice}" Foreground="#AC570A" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Explanation}">
+                  <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                    <DataTrigger Binding="{Binding Notice}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                  </Style.Triggers></Style></TextBlock.Style>
+                </TextBlock>
               </StackPanel>
             </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
             <DataGridTextColumn Header="{ui:Tr Port}" Binding="{Binding Advertised}" Width="72"/>
@@ -402,7 +407,7 @@
             </StackPanel>
           </Border>
               <TextBlock Text="{ui:Tr StartPort}" Style="{StaticResource Label}"/><TextBox x:Name="StartPort" Text="7001"/>
-              <TextBlock Text="{ui:Tr StartHint}" TextWrapping="Wrap" FontSize="12" Foreground="#576D83" Margin="0,5,0,0"/>
+              <TextBlock x:Name="StartHint" Text="{ui:Tr StartHint}" TextWrapping="Wrap" FontSize="12" Foreground="#576D83" Margin="0,5,0,0"/>
               <Button x:Name="EditLocal" HorizontalAlignment="Left" Click="EditLocalClick" Margin="0,10"/>
               <CheckBox x:Name="Publish" Margin="0,5,0,4" Content="{ui:Tr Publish}"/>
               <Expander Header="{ui:Tr LocalRdp}" Margin="0,12,0,0"><StackPanel>

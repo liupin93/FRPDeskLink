@@ -37,8 +37,9 @@ internal sealed record ServerProfile(Guid Id, string Alias, LocalState State, by
         var me = roster.Find(DeviceId) ?? new Device(DeviceId, State.Settings.Name, 0);
         var rows = new[] { me }.Concat(roster.List.Where(x => x.Id != DeviceId)).Select(d =>
             new DeviceRow(d.Id, d.Name, d.Id == DeviceId, d.Id == roster.Owner, d.Port,
-                State.Mappings.GetValueOrDefault(d.Id) is > 0 and var port ? port : d.Port,
-                "状态未知", "发布状态未知", "", false, PortUpdateStatus.None)).ToArray();
+                State.Mappings.GetValueOrDefault(d.Id) is > 0 and var port ? port : State.Restricted(d.Id) ? 0 : d.Port,
+                "状态未知", "发布状态未知", "", false, PortUpdateStatus.None)
+                { OutsideRange = State.Restricted(d.Id) && State.Mappings.GetValueOrDefault(d.Id) == 0 }).ToArray();
         var removed = (roster.Removed ?? []).Select(id => new RemovedDevice(id, State.RemovedNames?.GetValueOrDefault(id))).ToArray();
         return new(DeviceId, State.Settings, Summary.Server, "已停用", "已停用", Summary.Owner,
             roster.Blocked(DeviceId), rows, removed, roster.Owner);

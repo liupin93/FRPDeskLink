@@ -8,10 +8,25 @@ internal static partial class Checks
 {
     private static async Task TestUpdateBridge(IAgent worker, Agent peer, string root, CancellationToken token)
     {
+        // The headless fixture has no MainWindow timer. Refresh the cached IPC
+        // snapshot just as the tray does while the first presence replies arrive.
+        var client = (BackgroundClient)worker;
+        using (var ready = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            ready.CancelAfter(TimeSpan.FromSeconds(30));
+            do
+            {
+                await client.Poll();
+                if (UpdateFeed.Helpers(client).Any(d => d.Id == peer.Id) &&
+                    UpdateFeed.Helpers(peer).Any(d => d.Id == client.Id)) break;
+                await Task.Delay(300, ready.Token);
+            } while (true);
+            Must(true, "both agents have a fresh update capability report");
+        }
         var upstream = new TestSources();
         using var web = new HttpClient(upstream);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var server = ((BackgroundClient)worker).ServeUpdates(new UpdateFeed(web).FetchForPeer, stop.Token);
+        var server = client.ServeUpdates(new UpdateFeed(web).FetchForPeer, stop.Token);
         try
         {
             foreach (var feed in new[] { new UpdateFeed(group: peer), new UpdateFeed(group: worker) })

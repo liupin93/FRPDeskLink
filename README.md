@@ -4,7 +4,7 @@
 
 FRPDeskLink 是一款适用于 Windows 10 及以上 x64 系统的远程桌面托盘工具。它通过已有的 FRP 服务器连接组内电脑。你可以在设备列表里选一台电脑，直接打开 Windows 远程桌面。
 
-**[下载 FRPDeskLink 1.9.3 · Windows x64 完整包（约 81 MiB）](dist/full/FRPDeskLink-v1.9.3-full-win-x64.zip?raw=true)**
+**[下载 FRPDeskLink 1.9.4 · Windows x64 完整包（约 81 MiB）](dist/full/FRPDeskLink-v1.9.4-full-win-x64.zip?raw=true)**
 
 将完整包解压到一个空目录，运行 `FRPDeskLink.exe`。保留随包的 `dotnet`、`tools`、`frpc.exe` 和 `release.json`，无需另装 .NET。
 
@@ -33,7 +33,7 @@ FRPDeskLink 是一款适用于 Windows 10 及以上 x64 系统的远程桌面托
 - **配置保护**　服务器设置和备份使用 Windows DPAPI 加密。frpc 通过本机管道读取配置，程序不再生成明文配置 JSON。
 
 - **语言**　首次启动跟随 Windows 显示语言。中文系统显示简体中文，其他系统显示英文。在「设置 → 语言 / Language」里手动切换后立即保存。
-- **端口**　主控按设备身份保留访问端口，修改前检查冲突。也可只调整发起连接一侧的本地映射。
+- **与 FRPLINK 共用服务器**　两款程序可使用同一 frps 地址、端口（通常为 7000）和令牌，各自管理 frpc。新增桌面入口和本机映射使用 **7001～7999**，FRPLINK 从 **8000** 起按需使用。旧端口继续有效。内部端口发生冲突时自动恢复，不改动你的桌面地址。
 - **托盘**　最小化或关闭窗口后连接继续。悬停可查看当前服务器、本机名称与角色、连接状态、本机桌面使用方向和其他在线设备数。单击查看异常原因和处理建议。退出程序会停止本程序管理的连接和 frpc。
 - **开机自启动**　需要在登录前上线时，可以授权创建 Windows 计划任务。应用不安装 Windows 服务。
 

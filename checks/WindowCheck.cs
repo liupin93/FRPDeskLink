@@ -275,7 +275,7 @@ internal static partial class WindowCheck
                     window.ServerName.Text = "Home";
                     ((TextBox)window.FindName("Host")).Text = "127.0.0.1"; ((TextBox)window.FindName("ServerPort")).Text = port.ToString();
                     ((PasswordBox)window.FindName("Token")).Password = "synthetic-ui-credential";
-                    ((TextBox)window.FindName("MachineName")).Text = "WORK-A"; ((TextBox)window.FindName("StartPort")).Text = "17510";
+                    ((TextBox)window.FindName("MachineName")).Text = "WORK-A"; ((TextBox)window.FindName("StartPort")).Text = "7510";
                     await Pick(LanguageChoice.Chinese);
                     Capture("connection");
                     Click("ProbeDraft");
@@ -332,7 +332,7 @@ internal static partial class WindowCheck
                     window.LogServer.SelectedIndex = 0; window.Periods.SelectedIndex = 0;
                     Click("DevicesNav");
                     await Until(() => runtime.Agent.View().Owner && window.DevicesPage.IsVisible && window.Devices.Items.OfType<DeviceRow>().Any(r => r.Role == "本机 · 主控"), "explicit WPF designation creates the registrar");
-                    var peerId = await AddProfile(remote, "Home", new("OFFICE-B", 17511, desktopPort, true));
+                    var peerId = await AddProfile(remote, "Home", new("OFFICE-B", 7511, desktopPort, true));
                     var proof = Guid.NewGuid();
                     await remote.Execute(new("probe", ProfileId: peerId, ProbeId: proof));
                     var configured = await remote.Execute(new("activate", ProfileId: peerId, ProbeId: proof, ExpectedActive: Guid.Empty));
@@ -373,8 +373,11 @@ internal static partial class WindowCheck
                     window.Devices.SelectedIndex = 0;
                     Click("ManageActive");
                     await Until(() => window.AdminTab.IsVisible && window.AdminTab.IsSelected && window.ServerOverlay.IsEnabled, "open device administration");
-                    window.EditPort.Text = "17511";
-                    if (!window.PortHint.Text.Contains("OFFICE-B already uses port 17511") || window.SavePort.IsEnabled || Checks.FrpcPid(((ProfileManager)runtime.Agent).Running!) != pid)
+                    window.EditPort.Text = "8000";
+                    if (window.SavePort.IsEnabled || !window.PortHint.Text.Contains("7001") ||
+                        !window.PortHint.Text.Contains("FRPLINK")) throw new Exception("English STCP range warning");
+                    window.EditPort.Text = "7511";
+                    if (!window.PortHint.Text.Contains("OFFICE-B already uses port 7511") || window.SavePort.IsEnabled || Checks.FrpcPid(((ProfileManager)runtime.Agent).Running!) != pid)
                         throw new Exception("language interfered with connection or conflict handling");
                     Capture("admin-en");
                     if (!clearData) CheckScale(window, window.ManagedDevices);
@@ -387,9 +390,9 @@ internal static partial class WindowCheck
                     await Until(() => window.DevicesPage.IsVisible && window.Network.Text == "Home · FRP 已连接", "Chinese labels restored");
                     Click("ManageActive");
                     await Until(() => window.AdminTab.IsVisible && window.AdminTab.IsSelected && window.ServerOverlay.IsEnabled, "Chinese device administration");
-                    window.Devices.SelectedIndex = 0; window.EditPort.Text = "17511";
+                    window.Devices.SelectedIndex = 0; window.EditPort.Text = "7511";
                     if (window.SavePort.IsEnabled || !window.PortHint.Text.Contains("OFFICE-B")) throw new Exception("conflict UI");
-                    window.EditPort.Text = "17515"; Click("SavePort"); await Until(() => runtime.Agent.View().Devices[0].Port == 17515, "change advertised port in WPF");
+                    window.EditPort.Text = "7515"; Click("SavePort"); await Until(() => runtime.Agent.View().Devices[0].Port == 7515, "change advertised port in WPF");
                     var peerWindow = new MainWindow(peerRuntime, new UpdateFeed(offline)) { UpdateBaseline = Checks.BridgeVersion, ShowActivated = false, Width = window.MinWidth, Height = window.MinHeight };
                     peerWindow.Show(); peerWindow.Start();
                     await Until(() => window.IsEnabled && peerWindow.Devices.Items.Count == 2, "peer window has the live roster");
@@ -399,7 +402,7 @@ internal static partial class WindowCheck
                     CheckNavigation(peerWindow);
                     peerWindow.Devices.SelectedIndex = 1;
                     await Until(() => peerWindow.Devices.Items.OfType<DeviceRow>().Count(x => x.Live && x.Desktop == "已发布") == 2 &&
-                        peerWindow.DeviceAddress.Text.Contains("127.0.0.1:17515"), "ordinary client displays the published owner address");
+                        peerWindow.DeviceAddress.Text.Contains("127.0.0.1:7515"), "ordinary client displays the published owner address");
                     Capture("client-list", peerWindow);
                     using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
                     {
@@ -415,7 +418,7 @@ internal static partial class WindowCheck
                     }
                     using (var client = new TcpClient())
                     {
-                        await client.ConnectAsync(IPAddress.Loopback, 17515);
+                        await client.ConnectAsync(IPAddress.Loopback, 7515);
                         await Until(() => peerWindow.DeviceTitle.Text.Contains("桌面正被使用") &&
                             peerWindow.TrayPanel.DesktopActivity.Text == "正在远程连接" &&
                             window.TrayPanel.DesktopActivity.Text == "桌面正被使用",
@@ -495,23 +498,23 @@ internal static partial class WindowCheck
                     peerWindow.Devices.SelectedIndex = 0;
                     window.ManagedDevices.SelectedIndex = 1;
                     if (window.PortLabel.Text != "对外访问端口" || window.LocalMappingOnly.IsChecked == true) throw new Exception("wrong registrar edit mode");
-                    window.EditPort.Text = "17515";
+                    window.EditPort.Text = "7515";
                     if (window.SavePort.IsEnabled || !window.PortHint.Text.Contains("WORK-A")) throw new Exception("registrar collision UI");
-                    window.EditPort.Text = "17518"; Click("SavePort");
-                    await Until(() => peerWindow.Devices.Items.OfType<DeviceRow>().Any(row => row.Self && row.Advertised == "17518"
-                        && row.Address == "127.0.0.1:17518") && remote.View().Devices[0].Port == 17518 &&
-                        window.PortHint.Text.Contains("已确认使用端口 17518"), "both WPF lists show the target's confirmed assignment");
+                    window.EditPort.Text = "7518"; Click("SavePort");
+                    await Until(() => peerWindow.Devices.Items.OfType<DeviceRow>().Any(row => row.Self && row.Advertised == "7518"
+                        && row.Address == "127.0.0.1:7518") && remote.View().Devices[0].Port == 7518 &&
+                        window.PortHint.Text.Contains("已确认使用端口 7518"), "both WPF lists show the target's confirmed assignment");
                     Capture("peer-port-confirmed");
                     ((IToggleProvider)new CheckBoxAutomationPeer(window.LocalMappingOnly).GetPattern(PatternInterface.Toggle)).Toggle();
                     await Until(() => window.PortLabel.Text == "本地映射端口", "registrar can explicitly select local-only mapping");
-                    window.EditPort.Text = "17519"; Click("SavePort");
-                    await Until(() => window.Devices.Items.OfType<DeviceRow>().Any(row => row.Id == remote.Id && row.LocalPort == 17519 && row.Port == 17518)
-                        && remote.View().Devices[0].Port == 17518, "local-only mapping preserves target port");
+                    window.EditPort.Text = "7519"; Click("SavePort");
+                    await Until(() => window.Devices.Items.OfType<DeviceRow>().Any(row => row.Id == remote.Id && row.LocalPort == 7519 && row.Port == 7518)
+                        && remote.View().Devices[0].Port == 7518, "local-only mapping preserves target port");
                     peerWindow.Hide();
                     if (!(await runtime.Agent.Execute(new("remove", remote.Id, ProfileId: home))).Ok) throw new Exception("fixture removal failed");
                     await Until(() => remote.View().Removed && window.RemovedList.Items.Count == 1, "removed device visible on registrar");
                     secondPeer = new Agent(Path.Combine(root, "second-peer"), frpc, IPAddress.Parse("127.0.0.3"));
-                    var second = await secondPeer.Execute(new("settings", Settings: new("OFFICE-C", 17530), Server: new("127.0.0.1", port, "synthetic-ui-credential")));
+                    var second = await secondPeer.Execute(new("settings", Settings: new("OFFICE-C", 7530), Server: new("127.0.0.1", port, "synthetic-ui-credential")));
                     if (!second.Ok) throw new Exception(second.Message);
                     await Until(() => runtime.Agent.View().Devices.Any(x => x.Id == secondPeer.Id), "second peer registered");
                     if (!(await runtime.Agent.Execute(new("remove", secondPeer.Id, ProfileId: home))).Ok) throw new Exception("second fixture removal failed");

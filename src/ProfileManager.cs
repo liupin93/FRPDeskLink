@@ -274,7 +274,7 @@ internal sealed partial class ProfileManager : IAgent
         var server = Resolve(profile, cmd.Server);
         var settings = cmd.Settings ?? throw new InvalidDataException("缺少本机设置。");
         settings = settings with { Name = Values.Name(settings.Name) };
-        Values.Port(settings.Start); Values.Port(settings.Target);
+        DesktopPorts.ValidateStart(settings.Start, profile?.State.Settings.Start); Values.Port(settings.Target);
         bool changed = profile == null || !Same(server, profile.State.Server!);
         if (changed) RequireProbe(cmd.ProfileId, server, cmd.ProbeId);
         profile ??= ServerProfile.Create(alias, LocalState.Create());

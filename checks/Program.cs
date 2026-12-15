@@ -154,7 +154,7 @@ internal static partial class Checks
         aRdp.Start(); bRdp.Start();
         _ = Mock(aRdp, 0x41, ct.Token); _ = Mock(bRdp, 0x42, ct.Token);
         int portA = ((IPEndPoint)aRdp.LocalEndpoint).Port, portB = ((IPEndPoint)bRdp.LocalEndpoint).Port;
-        int frpPort = Free(); int start = 24030;
+        int frpPort = Free(); int start = 7430;
         string generated = Path.Combine(root, "frps.toml"), token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         File.WriteAllText(generated, $"bindAddr=\"127.0.0.1\"\nbindPort={frpPort}\nauth.method=\"token\"\nauth.token=\"{token}\"\n");
         var info = new ProcessStartInfo(Path.Combine(workspace, "frp", "frps.exe")) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -183,7 +183,14 @@ internal static partial class Checks
         {
             if (args.Length > 2 && args[2] == "frpc")
             {
+                using var neighbour = await Neighbour.Start(workspace, root, options);
                 await CheckFrpc(workspace, root, options);
+                await neighbour.Verify();
+                return 0;
+            }
+            if (args.Length > 2 && args[2] == "coexist")
+            {
+                await CheckCoexist(workspace, root, options, New, Close, Configure, portA, portB);
                 return 0;
             }
             if (args.Length > 2 && args[2] == "profiles")

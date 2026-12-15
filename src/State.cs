@@ -37,6 +37,10 @@ internal record LocalState(byte[] Identity, Settings Settings, ServerOptions? Se
     internal const int CurrentFormat = 1;
     public int FormatVersion { get; init; }
     public string? PendingRename { get; init; }
+    // Only new, out-of-range assignments received from older controllers. Keep
+    // the distinction across restarts, separately from grandfathered mappings.
+    public string[]? RestrictedPorts { get; init; }
+    internal bool Restricted(string id) => RestrictedPorts?.Contains(id) == true;
     // Controller-only state. Never include recovery credentials in the shared registry.
     public Dictionary<string, RecoveryTicket>? Tickets { get; init; }
     public string[]? RetiredIds { get; init; }
@@ -193,6 +197,8 @@ internal record Response(bool Ok = true, string Message = "", Registry? Registry
         Sharing is SharingState.Off or SharingState.Failed ? Sharing : SharingState.Unknown;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public DesktopUsage Usage { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Recovering { get; init; }
 }
 [Flags]
 internal enum DesktopUsage { None = 0, Incoming = 1, Outgoing = 2, Both = Incoming | Outgoing }
@@ -202,6 +208,15 @@ internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int P
 {
     public bool CanAssist { get; init; }
     public DesktopUsage Usage { get; init; }
+    public bool Recovering { get; init; }
+    public bool OutsideRange { get; init; }
+    public string? Occupant { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Notice => Recovering ? Ui.L("Recovering") : OutsideRange ? Ui.L("OldControllerPort") :
+        PortConflict ? Ui.L("LocalConflict") : DesktopPorts.Legacy(Port) || DesktopPorts.Legacy(LocalPort) ? Ui.L("LegacyPort") : "";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Explanation => OutsideRange ? Ui.L("ChangeMapping") : Occupant != null ?
+        Ui.L("OccupiedBy", LocalPort, Occupant) : Detail.Length != 0 ? Ui.Message(Detail) : Notice;
     public string Role => (Self, IsOwner) switch
     {
         (true, true) => Ui.L("ThisOwner"),
@@ -221,10 +236,10 @@ internal record DeviceRow(string Id, string Name, bool Self, bool IsOwner, int P
     public string StatusLine => ReplacementId != null ? Ui.L("RejoinPending") :
         PortUpdate == PortUpdateStatus.Pending ? Ui.Message(Status) + " · " + Ui.L("PortPending") :
         Live && Desktop != "发布状态未知" ? Ui.Message(Status) + " · " + Ui.Message(Desktop) : Ui.Message(Status);
-    public string Connection => UsageText is { Length: > 0 } text ? StatusLine + " · " + text : StatusLine;
+    public string Connection => string.Join(" · ", new[] { StatusLine, UsageText, Notice }.Where(t => t.Length != 0));
     public string Advertised => Port == 0 ? Ui.L("Pending") : Port.ToString();
     public string Address => LocalPort > 0 ? "127.0.0.1:" + LocalPort : "—";
-    public bool PortConflict => Detail.StartsWith("本地端口", StringComparison.Ordinal);
+    public bool PortConflict => OutsideRange || Detail.StartsWith("本地端口", StringComparison.Ordinal);
     public string AddressHint => Port == 0 ? "" : Ui.L(Self ? "OtherUsage" : PortConflict ? "LocalConflict" : "LocalUsage");
     public string AdminRole => Role.Length == 0 ? Ui.L("TrayClient") : Role;
     [System.Text.Json.Serialization.JsonIgnore] public bool CanAssign { get; init; }
@@ -245,6 +260,7 @@ internal record Snapshot(string Id, Settings Settings, ServerOptions? Server, st
 {
     public ProfileSummary[] Profiles { get; init; } = [];
     public FrpcStatus? Frpc { get; init; }
+    public PortRecovery? Recovery { get; init; }
     public Guid ActiveId { get; init; }
     public int Retention { get; init; } = 30;
     public string[] Connections { get; init; } = [];

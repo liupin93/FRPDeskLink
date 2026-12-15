@@ -106,7 +106,7 @@ internal static partial class Checks
             $"full and split layouts match for all {all.Length} files");
 
         // Exercise the first split release, the last single-profile client and recent releases.
-        foreach (string version in new[] { "1.8.0", "1.8.1", "1.9.0", "1.9.1", "1.9.2" })
+        foreach (string version in new[] { "1.8.0", "1.8.1", "1.9.0", "1.9.1", "1.9.2", "1.9.3" })
         {
             string original = Path.Combine(dist, "full", $"FRPDeskLink-v{version}-full-win-x64.zip");
             if (index.Version <= Version.Parse(version) || !File.Exists(original)) continue;
@@ -170,6 +170,11 @@ internal static partial class Checks
         boot.Store.Save(LocalState.Create());
         boot.Enable(true);
         var workers = Directory.CreateDirectory(Path.Combine(root, "slots")).FullName;
+        string locked = Directory.CreateDirectory(Path.Combine(root, "locked-slot")).FullName;
+        string ready = Path.Combine(root, "ready-slot");
+        File.WriteAllText(Path.Combine(locked, "worker.txt"), "test");
+        await WithOpenFile(Path.Combine(locked, "worker.txt"), () => ComponentFiles.MoveDirectory(locked, ready));
+        Must(File.ReadAllText(Path.Combine(ready, "worker.txt")) == "test", "worker activation retries transient file locks");
         var delivery = new ComponentBoot(boot.Root);
         delivery.Prepare(next, release);
         delivery.Activate();

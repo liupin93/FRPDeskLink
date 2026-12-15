@@ -106,7 +106,8 @@ internal sealed class ComponentBoot(string profile)
                     next.Verify(staging);
                     string slot = slots[1].path;
                     ComponentFiles.Discard(slot);
-                    Directory.Move(staging, slot);
+                    ComponentFiles.MoveDirectory(staging, slot);
+                    next.Verify(slot);
                     if (await launch(slot)) return true;
                     ComponentFiles.Discard(slot);
                 }

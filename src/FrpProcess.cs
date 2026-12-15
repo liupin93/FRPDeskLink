@@ -10,14 +10,17 @@ using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 namespace DeskLink;
 
-internal sealed class FrpProcess(string root, string binary) : IDisposable
+internal sealed partial class FrpProcess(string root, string binary) : IDisposable
 {
     internal const string DirectoryName = "directory-v1";
     internal const string ReferralName = "registrar-hint-v1";
     internal static string Node(string id, bool desktop = false) => (desktop ? "desktop-" : "node-") + id;
-    private readonly Dictionary<string, int> visitors = new();
+    private volatile Dictionary<string, int> visitors = new();
     private readonly string adminPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-    private readonly HttpClient http = new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) };
+    private readonly HttpClient http = new(new SocketsHttpHandler
+    {
+        UseProxy = false, AllowAutoRedirect = false, ConnectCallback = ConnectAdmin
+    }) { Timeout = TimeSpan.FromSeconds(2) };
     private readonly ChildJob children = new();
     private int admin;
     private string? common, applied;
@@ -37,7 +40,12 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
     internal bool UnexpectedExit { get; private set; }
     internal bool Online { get; private set; }
     internal string Status { get; private set; } = "等待服务器设置";
-    internal int Visitor(string name) { lock (visitors) return visitors.GetValueOrDefault(name); }
+    internal int Visitor(string name)
+    {
+        int port = visitors.GetValueOrDefault(name);
+        return port != 0 && Owns(port) ? port : 0;
+    }
+    internal bool UsesVisitor(int port) => visitors.ContainsValue(port);
     private static int Free(HashSet<int> reserved)
     {
         for (int i = 0; i < 128; i++)
@@ -46,7 +54,7 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
             int port = ((IPEndPoint)probe.LocalEndpoint).Port;
             if (reserved.Add(port)) return port;
         }
-        throw new IOException("无法分配内部端口。");
+        throw new InvalidDataException(DesktopPorts.InternalExhausted);
     }
     private string Configuration(ServerOptions server, string id, List<object> proxies, List<object> access, bool probe = false)
     {
@@ -116,19 +124,30 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
         }
     }
 
-    internal async Task Update(LocalState state, string id, int control, int desktop, CancellationToken ct)
+    internal async Task Update(LocalState state, string id, int control, int desktop, CancellationToken ct, int yieldPort = 0)
     {
         UnexpectedExit = process is { HasExited: true };
-        if (state.Server == null) { Stop(); Status = "等待服务器设置"; return; }
+        if (state.Server == null) { Stop(); ClearRecovery(); Status = "等待服务器设置"; return; }
+        if (Recovery != null && Environment.TickCount64 < retryAt && yieldPort == 0 &&
+            (Running || Recovery.Kind == PortProblem.Exhausted)) return;
+        try { await Apply(state, id, control, desktop, yieldPort, ct); }
+        catch (InvalidDataException e) when (e.Message == DesktopPorts.InternalExhausted)
+        {
+            Recover(new(PortProblem.Exhausted, 0));
+            Backoff();
+        }
+    }
+
+    private async Task Apply(LocalState state, string id, int control, int desktop, int yieldPort, CancellationToken ct)
+    {
         long assignedRevision = state.Registry.Find(id)?.PortRevision ?? 0;
-        bool restartForPort = assignedRevision > 0 && assignedRevision != AppliedPortRevision;
+        bool restartForPort = !state.Restricted(id) && assignedRevision > 0 && assignedRevision != AppliedPortRevision;
         bool suspended = state.Registry.Blocked(id);
-        ServerOptions server = state.Server;
+        ServerOptions server = state.Server!;
         byte[] key = Convert.FromHexString(server.GroupKey);
         string Secret(string name) => Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(name)));
-        var reserved = state.Registry.List.Select(x => x.Port).Concat(state.Mappings.Values).Concat(server.LegacyPorts ?? []).Append(state.Settings.Target).ToHashSet();
-        if (admin == 0) admin = Free(reserved);
-        reserved.Add(admin);
+        var reserved = state.Registry.List.Select(x => x.Port).Concat(state.Mappings.Values).Concat(server.LegacyPorts ?? [])
+            .Append(state.Settings.Target).Append(control).Append(desktop).Append(yieldPort).ToHashSet();
         List<object> proxies = [], access = [];
         void Proxy(string name, int port) => proxies.Add(new { name, type = "stcp", secretKey = Secret(name), localIP = "127.0.0.1", localPort = port });
         if (!suspended)
@@ -139,30 +158,37 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
             else if (state.Registry.Find(id) != null) Proxy(ReferralName, control);
             if (state.Settings.Publish && state.Registry.Find(id) != null) Proxy(Node(id, true), desktop);
         }
-        lock (visitors)
+        HashSet<string> wanted = suspended
+            ? [state.Registry.Owner.Length == 0 ? DirectoryName : Node(state.Registry.Owner)]
+            : state.Registry.List.Where(x => x.Id != id).SelectMany(x => new[] { Node(x.Id), Node(x.Id, true) }).ToHashSet();
+        if (!suspended && state.Registry.Owner.Length == 0)
         {
-            HashSet<string> wanted = suspended
-                ? [state.Registry.Owner.Length == 0 ? DirectoryName : Node(state.Registry.Owner)]
-                : state.Registry.List.Where(x => x.Id != id).SelectMany(x => new[] { Node(x.Id), Node(x.Id, true) }).ToHashSet();
-            if (!suspended && state.Registry.Owner.Length == 0)
-            {
-                wanted.Add(DirectoryName);
-                wanted.Add(ReferralName);
-            }
-            else if (state.Registry.Owner.Length != 0 && state.Registry.Owner != id)
-                wanted.Add(Node(state.Registry.Owner));
-            foreach (var old in visitors.Keys.Except(wanted).ToArray()) visitors.Remove(old);
-            reserved.UnionWith(visitors.Values);
-            foreach (string name in wanted.Order())
-            {
-                if (!visitors.TryGetValue(name, out int port)) visitors[name] = port = Free(reserved);
-                access.Add(new { name = "v-" + name, type = "stcp", serverName = name, secretKey = Secret(name), bindAddr = "127.0.0.1", bindPort = port });
-            }
+            wanted.Add(DirectoryName);
+            wanted.Add(ReferralName);
         }
+        else if (state.Registry.Owner.Length != 0 && state.Registry.Owner != id)
+            wanted.Add(Node(state.Registry.Owner));
+        var owners = TcpOwners.Read();
+        int previousAdmin = admin;
+        bool replaceAdmin = admin != 0 && Conflict(admin, PortProblem.Admin, owners);
+        if (replaceAdmin) UnexpectedExit = false; // a bind race is not a failed component trial
+        if (admin != 0 && reserved.Contains(admin) && !replaceAdmin)
+        {
+            Recover(new(PortProblem.Admin, admin));
+            replaceAdmin = true;
+        }
+        if (replaceAdmin && Running && Busy()) return;
+        var next = PlanVisitors(wanted, reserved, owners);
+        foreach (var (name, port) in next)
+            access.Add(new { name = "v-" + name, type = "stcp", serverName = name, secretKey = Secret(name), bindAddr = "127.0.0.1", bindPort = port });
+        if (admin == 0 || replaceAdmin) admin = Free(reserved);
         string json = Configuration(server, id, proxies, access), serverKey = JsonSerializer.Serialize(server);
+        bool repairRestart = replaceAdmin || reloadFailures >= 3;
+        bool reload = false;
         try
         {
-            if (restartForPort || applied != json || process is not { HasExited: false })
+            bool changed = repairRestart || restartForPort || applied != json || !Running;
+            if (changed)
             {
                 using (var candidate = new FrpConfigPipe(json))
                 using (var verify = candidate.Start(path => Start(["verify", "-c", path])))
@@ -173,15 +199,24 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
                     catch (OperationCanceledException) { if (!verify.HasExited) verify.Kill(); throw; }
                     if (verify.ExitCode != 0) throw new InvalidDataException("FRP 配置校验失败。");
                 }
-                if (restartForPort || common != serverKey || process is not { HasExited: false })
+                if (repairRestart && Running && Busy())
+                {
+                    admin = previousAdmin;
+                    if (replaceAdmin || restartForPort || common != serverKey) return;
+                    repairRestart = false; // retry only the affected visitor while sessions are live
+                }
+                BeforeApply?.Invoke(admin, next);
+                if (repairRestart || restartForPort || common != serverKey || !Running)
                 {
                     Stop();
+                    reloadFailures = 0;
                     loginDetail = "";
                     configPipe = new(json);
                     process = configPipe.Start(path => Start(["-c", path], true));
                 }
                 else
                 {
+                    reload = true;
                     configPipe!.Set(json);
                     try
                     {
@@ -190,9 +225,18 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
                     }
                     catch { configPipe.Set(applied!); throw; }
                 }
+                visitors = next;
                 applied = json; common = serverKey;
                 missingDesktopSince = null;
                 Interlocked.Exchange(ref portRevision, assignedRevision);
+            }
+            var currentOwners = changed ? TcpOwners.Read() : owners;
+            if (Conflict(admin, PortProblem.Admin, currentOwners)) { Backoff(); return; }
+            if (currentOwners?.GetValueOrDefault(admin) != Pid)
+            {
+                if (!Running) Online = Published = ShareFailed = DirectoryActive = false;
+                if (!Online) Status = loginDetail.Length != 0 ? loginDetail : "FRP 登录或注册中";
+                return;
             }
             using var result = await Api("status", ct); result.EnsureSuccessStatusCode();
             using var doc = JsonDocument.Parse(await result.Content.ReadAsStringAsync(ct));
@@ -208,18 +252,30 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
             else missingDesktopSince ??= Environment.TickCount64;
             ShareFailed = missingDesktopSince is long since && Environment.TickCount64 - since >= 5000;
             Status = suspended ? "本机已被移除，等待重新允许" : Online ? "FRP 已连接" : loginDetail != "" ? loginDetail : "FRP 登录或注册中";
+            CheckVisitors(changed ? TcpOwners.Read() : currentOwners);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
+            if (replaceAdmin && process is { HasExited: false } && applied != json) admin = previousAdmin;
+            if (Conflict(admin, PortProblem.Admin, TcpOwners.Read())) { Backoff(); return; }
+            if (Running && Recovery != null && reload && applied != json)
+            {
+                if (Recovery.Kind == PortProblem.Visitor) reloadFailures++;
+                Backoff();
+                return;
+            }
             missingDesktopSince = null;
             Online = Published = DirectoryActive = ShareFailed = false;
             Status = e is InvalidDataException ? e.Message : loginDetail != "" ? loginDetail : "FRP 未连接，请检查服务器、认证和网络";
         }
     }
-    private Task<HttpResponseMessage> Api(string path, CancellationToken ct)
+    private async Task<HttpResponseMessage> Api(string path, CancellationToken ct)
     {
-        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes("desklink:" + adminPassword)));
-        return http.GetAsync($"http://127.0.0.1:{admin}/api/{path}", ct);
+        if (!Owns(admin)) throw new IOException();
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{admin}/api/{path}");
+        request.Options.Set(Owner, this);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes("desklink:" + adminPassword)));
+        return await http.SendAsync(request, ct);
     }
     private Process Start(string[] args, bool readStatus = false, DataReceivedEventHandler? inspect = null)
     {
@@ -237,7 +293,9 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
     }
     private void ReadStatus(object sender, DataReceivedEventArgs args)
     {
+        if (process != null && sender != process) return;
         string line = args.Data ?? "";
+        RecordBindFailure(sender, line);
         if (line.Contains("token in login", StringComparison.OrdinalIgnoreCase) || line.Contains("authentication failed", StringComparison.OrdinalIgnoreCase))
             loginDetail = "FRP 认证失败，请核对服务器令牌";
         else if (line.Contains("dial tcp", StringComparison.OrdinalIgnoreCase) || line.Contains("no such host", StringComparison.OrdinalIgnoreCase))
@@ -247,6 +305,8 @@ internal sealed class FrpProcess(string root, string binary) : IDisposable
     {
         if (process != null) { try { if (!process.HasExited) { process.Kill(); process.WaitForExit(2500); } } catch (InvalidOperationException) { } process.Dispose(); process = null; }
         configPipe?.Dispose(); configPipe = null;
+        bindErrors.Clear();
+        visitors = new();
         applied = common = null; missingDesktopSince = null; Online = Published = DirectoryActive = ShareFailed = false;
     }
     public void Dispose() { Stop(); children.Dispose(); http.Dispose(); }

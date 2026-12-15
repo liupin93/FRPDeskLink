@@ -72,6 +72,7 @@ public partial class MainWindow
         MachineName.Text = view.Settings.Name;
         IdentityText.Text = profile?.DeviceId ?? Ui.L("AfterSave");
         StartPort.Text = view.Settings.Start.ToString();
+        StartHint.Text = Ui.L(DesktopPorts.Legacy(view.Settings.Start) ? "LegacyStart" : "StartHint");
         Target.Text = view.Settings.Target.ToString();
         Publish.IsChecked = view.Settings.Publish;
         MakeOwner.IsChecked = false;
@@ -242,7 +243,9 @@ public partial class MainWindow
         if (!CanChange()) return;
         var profile = data.Profiles.FirstOrDefault(x => x.Id == editingId);
         var server = ReadServer();
-        var cfg = new Settings(Values.Name(MachineName.Text), Number(StartPort), Number(Target), Publish.IsChecked == true);
+        if (!int.TryParse(StartPort.Text, out int start)) throw new InvalidDataException(DesktopPorts.Start);
+        DesktopPorts.ValidateStart(start, profile?.Settings.Start);
+        var cfg = new Settings(Values.Name(MachineName.Text), start, Number(Target), Publish.IsChecked == true);
         bool changed = profile == null || !ProfileManager.Same(server, profile.Server);
         var proof = changed ? await Probe(editingId, server) : Guid.Empty;
         if (changed && proof == Guid.Empty) { ManagerTabs.SelectedIndex = 0; return; }

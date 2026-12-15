@@ -146,13 +146,20 @@ If B has port 7002, run mstsc **on A** with `127.0.0.1:7002` to reach B. The loo
 
 STCP uses the existing FRP connection. You do not need to expose the desktop ports on the public server.
 
-- **Starting port** defaults to 7001. Initial allocation skips assigned and reserved ports. A stable device identity keeps the port across restarts and renames.
+- From 1.9.4, **Starting port**, new desktop access ports and local mappings use **7001–7999**. The controller searches upward from the starting port (default 7001), skipping assigned and reserved ports. If it reaches 7999 without finding a free port, lower the starting port or free an entry. Restarting or renaming the PC keeps its identity and assignments.
+- Upgrades retain previous ports and manual mappings. Change an out-of-range starting port before allocating another entry. If an older controller sends a new out-of-range assignment, the client keeps the device on the list and blocks the new listener. Choose a local mapping in range or upgrade the controller and change the assignment.
 - To change how others reach this PC, use **Edit port** in the first row of **Manage devices**. The controller checks the requested port and preserves the previous assignment on a conflict.
 - To change another PC's assignment, select it on the controller, enter an **Access port** and click **Save port**. The controller checks the group and its own local listeners. Only the target restarts frpc. Sessions involving that PC may briefly disconnect. The controller shows a pending change until the target confirms it.
 - For an offline target, the latest assignment on the controller takes effect when the target reconnects, even if its old port is free.
 - If another program is using the local port, free it and wait for a retry, or choose **Manage server** and set a free **Local port**. On the controller, select **Change the mapping on this PC only** first. A local override takes precedence over future group assignments. The previous mapping is kept if a new local port cannot bind. Existing local overrides from older versions are preserved.
 
 For example, A is connected to B when A changes C's port from 7003 to 7004. Only C restarts frpc. A's session with B can continue. Once the update reaches A, use `127.0.0.1:7004` for C unless A has a local override. Always use the **Address** shown on the connecting PC.
+
+### Running alongside FRPLINK
+
+Both apps can use the same frps endpoint (typically port 7000) and token. FRPDeskLink keeps its own `fdl-` namespace and manages only its own frpc processes. FRPLINK uses STCP entries from 8000 on demand, for example 8000 and 8001. The ranges do not reserve unused ports or restrict the server port, Windows RDP service, XTCP hole punching or virtual network traffic.
+
+Private STCP visitors prefer 1024–6999, with free ports in 7001–7999 as a fallback. User entries take priority. The system assigns the frpc administration port dynamically. After a confirmed conflict, FRPDeskLink tries a local reload first. If a restart is needed, it waits for live desktop sessions and update transfers to finish. An exited frpc is restarted automatically. Peers only see “Recovering internal communication”. The occupying process name appears locally when identifiable. Free a busy desktop entry to restore the original address automatically.
 
 ## Tray and exit
 

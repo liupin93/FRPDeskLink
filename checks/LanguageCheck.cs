@@ -36,6 +36,19 @@ internal static partial class Checks
         CheckTranslations(workspace);
         CheckErrorLanguages(directory);
         CheckTrayMessages();
+        foreach (var language in new[] { LanguageChoice.English, LanguageChoice.Chinese })
+        {
+            Ui.Use(language);
+            var row = new DeviceRow("A","A",true,true,7001,7001,"在线","已发布","",true,PortUpdateStatus.None)
+                { Recovering = true, Usage = DesktopUsage.Outgoing };
+            var status = new Snapshot("A",new("A"),new("localhost",7000,"test"),"FRP 已连接","本机是主控",true,false,[row],[],"A")
+                { Recovery = new(PortProblem.Visitor, 6550, "other.exe") };
+            var tray = TrayStatus.From(status);
+            Must(tray.HoverText().Contains(Ui.L("Recovering")) && tray.Detail.Contains("other.exe") &&
+                row.Connection.Contains(Ui.L("DesktopOutgoing")) && row.Connection.Contains(Ui.L("Recovering")) &&
+                Ui.Message(DesktopPorts.Range).Contains("7001") && Ui.Message(DesktopPorts.Range).Contains("7999"),
+                "internal conflict, desktop activity and bilingual tray " + language);
+        }
         Storage.ClearProfile(directory, () => { });
         Must(!Directory.Exists(directory), "profile cleanup clears preference");
         Ui.Use(LanguageChoice.Chinese);
@@ -145,6 +158,7 @@ internal static partial class Checks
         }
         string[] dynamicMessages =
         [
+            "本地端口 7003 已被 frpc.exe 占用，原端口仍有效。",
             "端口 7003 已由 PC-2 使用，原端口仍然有效。", "端口 7003 已由 PC-2 使用。", "端口 7003 已由本机其他入口保留。",
             "本地端口 7003 已由旧入口或桌面服务保留", "本地端口 7003 被占用或不可绑定", "本地端口 7003 已被占用，原端口仍有效。",
             "请核对数据目录中的 device.dat，它是链接、目录或只读文件。", "模板含暂不支持的设置：unexpected。原文件未修改。"

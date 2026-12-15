@@ -13,7 +13,7 @@ internal sealed partial class Agent
     private sealed class PeerActivity
     {
         internal long? Contact, Reported;
-        internal bool Offline, CanAssist;
+        internal bool Offline, CanAssist, Recovering;
         internal SharingState Sharing;
         internal DesktopUsage Usage;
         internal long PortRevision;
@@ -40,6 +40,7 @@ internal sealed partial class Agent
         peer.Usage = report.Usage & DesktopUsage.Both;
         peer.PortRevision = report.AppliedPortRevision;
         peer.CanAssist = report.CanAssist;
+        peer.Recovering = report.Recovering;
     }
 
     private void Goodbye(string id)

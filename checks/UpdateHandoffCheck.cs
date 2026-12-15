@@ -103,6 +103,7 @@ internal static partial class Checks
             if (!p.HasExited) { p.Kill(); p.WaitForExit(8000); }
         }
         using var server = Launch(Path.Combine(workspace, "frp", "frps.exe"), false, "-c", settings);
+        using var neighbour = await Neighbour.Start(workspace, root, new("127.0.0.1", port, token));
         using var parent = Launch(package.Installed, false, "--tray");
         Process? helper = null;
         try
@@ -146,6 +147,8 @@ internal static partial class Checks
                 Must(Directory.GetFiles(expected).Length == 4 && !Directory.Exists(Path.Combine(root, outage ? "licenses" : "许可证")),
                     outage ? "rollback keeps the complete old license directory" : "old helper upgrade removes the legacy license directory");
             }
+            if (outage) Must(!neighbour.Client.HasExited, "unrelated frpc survives outage rollback");
+            else await neighbour.Verify();
             return 0;
         }
         finally

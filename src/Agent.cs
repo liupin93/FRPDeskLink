@@ -28,6 +28,7 @@ internal sealed partial class Agent : IAgent
     private readonly SemaphoreSlim updating = new(1);
     private readonly Dictionary<string, DesktopMapping> mappings = new();
     private readonly Dictionary<string, string> portErrors = new();
+    private readonly Dictionary<string, string?> occupants = new();
     private readonly Dictionary<string, HashSet<CancellationTokenSource>> sessions = new();
     private readonly HashSet<CancellationTokenSource> inboundSessions = [];
     private string directory = "等待连接";
@@ -58,8 +59,20 @@ internal sealed partial class Agent : IAgent
                 persist = save ?? throw new ArgumentNullException(nameof(save));
             }
             transport = new(state.Identity);
-            if (state.Server != null && state.Registry.Find(Id) == null) directory = "等待主控上线";
             frp = new(root, exe);
+            frp.OnRecovery = problem => Record(problem switch
+            {
+                null => EventCode.InternalRestored,
+                { Deferred: true } => EventCode.RecoveryDeferred,
+                { Kind: PortProblem.Admin } => EventCode.AdminConflict,
+                { Kind: PortProblem.Visitor } => EventCode.VisitorConflict,
+                _ => EventCode.InternalExhausted
+            }, problem == null ? Severity.Info : Severity.Warn, value: problem?.Port ?? 0);
+            frp.IsBusy = () =>
+            {
+                lock (gate) return desktopRelays.Any(s => !s.IsCancellationRequested) || helping.Count != 0;
+            };
+            if (state.Server != null && state.Registry.Find(Id) == null) directory = "等待主控上线";
             control = new(0, c => Receive(c, false)); desktop = new(0, c => Receive(c, true));
             if (initial == null) Start();
         }
@@ -80,6 +93,7 @@ internal sealed partial class Agent : IAgent
             while (true)
             {
                 await frp.Update(state, Id, control.Port, desktop.Port, deadline.Token);
+                if (frp.Recovery != null) { healthy = null; await Task.Delay(250, deadline.Token); continue; }
                 if (state.Registry.Blocked(Id)) return;
                 if (frp.Online && (state.Registry.Owner != Id || frp.DirectoryActive) &&
                     (!state.Settings.Publish || state.Registry.Find(Id) == null || frp.Published))
@@ -94,6 +108,8 @@ internal sealed partial class Agent : IAgent
         }
         catch (OperationCanceledException)
         {
+            if (frp.Recovery?.Kind == PortProblem.Exhausted)
+                throw new InvalidDataException(DesktopPorts.InternalExhausted);
             throw new InvalidDataException(frp.Online && state.Registry.Owner == Id && !frp.DirectoryActive
                 ? "主控登记入口不可用，请检查是否已有主控在线。" : "服务器启动失败，已恢复之前的选择。");
         }
@@ -267,8 +283,8 @@ internal sealed partial class Agent : IAgent
                         "referral" when state.Registry.Find(Id) != null && state.Registry.Find(state.Registry.Owner) is { } owner =>
                             new(RegistrarName: owner.Name, Registrar: owner.Id),
                         "presence" when allowed => new(CanAssist: true, Published: state.Settings.Publish && frp.Published,
-                            AppliedPortRevision: frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0)
-                            { Sharing = LocalSharing, Usage = DesktopState(Id, omitPeer: id) },
+                            AppliedPortRevision: !state.Restricted(Id) && frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0)
+                            { Sharing = LocalSharing, Usage = DesktopState(Id, omitPeer: id), Recovering = frp.Recovery != null },
                         "goodbye" when allowed => new(),
                         _ => new(false, "设备未获准连接。")
                     };
@@ -304,15 +320,16 @@ internal sealed partial class Agent : IAgent
         int port = existing?.Port ?? 0;
         if (request.Op == "port")
         {
-            port = Values.Port(request.Port);
+            if (request.Port != port) port = DesktopPorts.Require(request.Port);
             var other = roster.List.FirstOrDefault(x => x.Id != id && x.Port == port);
             if (other != null) return new(false, $"端口 {port} 已由 {other.Name} 使用，原端口仍然有效。");
         }
         else if (port == 0)
         {
             var used = roster.List.Select(x => x.Port).Concat(request.Reserved ?? []).ToHashSet();
-            port = request.Op == "sync" && request.Port is > 0 and <= 65535 && !used.Contains(request.Port)
-                ? request.Port : Allocate(Values.Port(request.Start), used);
+            DesktopPorts.ValidateStart(request.Start);
+            port = request.Op == "sync" && DesktopPorts.Allowed(request.Port) && !used.Contains(request.Port)
+                ? request.Port : DesktopPorts.Allocate(request.Start, used);
         }
         if (existing == null && roster.List.Length >= 256) return new(false, "登记设备数已达 256 台。");
         long portRevision = existing?.Port == port ? existing.PortRevision : 0;
@@ -328,14 +345,8 @@ internal sealed partial class Agent : IAgent
         if (next.Registry.Owner == id) return next;
         if (next.Registry.Owner.Length != 0 || next.Registry.Blocked(id))
             throw new InvalidOperationException("此设备已有所属主控，无法新建主控。");
-        var me = new Device(id, next.Settings.Name, Allocate(next.Settings.Start, Reserved(next)));
+        var me = new Device(id, next.Settings.Name, DesktopPorts.Allocate(next.Settings.Start, Reserved(next)));
         return next with { Registry = new Registry(id, DateTime.UtcNow.Ticks, 1, [me], [], ManuallyCreated: true) };
-    }
-    private static int Allocate(int start, IEnumerable<int> used)
-    {
-        var taken = used.ToHashSet();
-        for (int p = start; p <= 65535; p++) if (!taken.Contains(p)) return p;
-        throw new InvalidDataException("起始端口以上已没有可用端口。");
     }
     private void ApplyRegistry(Registry next, Dictionary<string, string>? removedNames = null, string? retiredId = null)
     {
@@ -343,6 +354,14 @@ internal sealed partial class Agent : IAgent
         if (old.Owner == next.Owner && old.Epoch == next.Epoch && old.Version > next.Version) return;
         if (old.Owner == next.Owner && old.Version == next.Version && old.Blocked(Id) == next.Blocked(Id) && old.Epoch == next.Epoch) return;
         var kept = new Dictionary<string, int>();
+        var restricted = new List<string>();
+        foreach (var device in next.List.Where(d => DesktopPorts.Legacy(d.Port)))
+        {
+            var prior = old.Find(device.Id) ?? (device.OriginalId == null ? null :
+                old.List.FirstOrDefault(d => (d.OriginalId ?? d.Id) == device.OriginalId));
+            if (prior == null || prior.Port != device.Port || state.Restricted(prior.Id))
+                restricted.Add(device.Id);
+        }
         var me = next.Find(Id);
         if (me != null && !next.Blocked(Id))
             foreach (var peer in next.List.Where(x => x.Id != Id && x.Port > 0 && !next.Blocked(x.Id)))
@@ -355,6 +374,7 @@ internal sealed partial class Agent : IAgent
         Save(state with
         {
             Registry = next, Mappings = kept, RemovedNames = removedNames ?? state.RemovedNames,
+            RestrictedPorts = restricted.Count == 0 ? null : restricted.ToArray(),
             Settings = me != null ? state.Settings with { Name = me.Name } : state.Settings,
             Tickets = state.Tickets?.Where(x => next.Find(x.Key) != null).ToDictionary(),
             RetiredIds = retiredId == null ? state.RetiredIds : [.. state.RetiredIds ?? [], retiredId]
@@ -364,6 +384,7 @@ internal sealed partial class Agent : IAgent
             activity.Remove(peer.Id);
             pendingRejoins.Remove(peer.Id);
             portErrors.Remove(peer.Id);
+            occupants.Remove(peer.Id);
         }
         foreach (var peer in sessions.Keys.ToArray()) if (next.Blocked(Id) || next.Blocked(peer) || next.Find(peer) == null) CancelSessions(peer);
         RefreshMappings();
@@ -374,9 +395,17 @@ internal sealed partial class Agent : IAgent
         foreach (var (id, manual) in state.Mappings)
         {
             int port = manual == 0 ? state.Registry.Find(id)?.Port ?? 0 : manual;
+            if (manual == 0 && state.Restricted(id))
+            {
+                occupants.Remove(id);
+                if (mappings.Remove(id, out var stale)) stale.Dispose();
+                portErrors.Remove(id);
+                continue;
+            }
             if (port == 0) continue;
             if ((state.Server?.LegacyPorts ?? []).Contains(port) || port == state.Settings.Target)
             {
+                occupants.Remove(id);
                 if (mappings.Remove(id, out var previous)) previous.Dispose();
                 portErrors[id] = $"本地端口 {port} 已由旧入口或桌面服务保留"; continue;
             }
@@ -384,13 +413,14 @@ internal sealed partial class Agent : IAgent
             try
             {
                 var next = new DesktopMapping(this, id, port);
-                old?.Dispose(); mappings[id] = next; portErrors.Remove(id);
+                old?.Dispose(); mappings[id] = next; portErrors.Remove(id); occupants.Remove(id);
                 Record(EventCode.EntryRebuilt, Severity.Debug, id, port);
             }
             catch (SocketException)
             {
                 // A previously advertised address must not silently route to the wrong device.
                 old?.Dispose(); mappings.Remove(id); portErrors[id] = $"本地端口 {port} 被占用或不可绑定";
+                occupants[id] = mappingAddress.Equals(IPAddress.Loopback) ? TcpOwners.Name(port) : null;
             }
         }
     }
@@ -523,7 +553,7 @@ internal sealed partial class Agent : IAgent
                     (relay & DesktopUsage.Incoming) != 0 ? SharingState.Shared : SharingState.Unknown;
                 var usage = relay | (reported ? seen!.Usage : DesktopUsage.None);
                 int local = state.Mappings.GetValueOrDefault(d.Id); if (local == 0) local = d.Port;
-                long applied = self ? (frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0) : seen?.PortRevision ?? 0;
+                long applied = self ? (!state.Restricted(Id) && frp.Online && (!state.Settings.Publish || frp.Published) ? frp.AppliedPortRevision : 0) : seen?.PortRevision ?? 0;
                 var portUpdate = d.PortRevision == 0 ? PortUpdateStatus.None : applied == d.PortRevision ? PortUpdateStatus.Confirmed : PortUpdateStatus.Pending;
                 string status = suspended ? "已移除" : live ? "在线" : seen?.Offline == true ? "离线" : "状态未知";
                 if (!suspended && d.Port == 0) status = state.Server == null ? "待设置" : self ? "等待登记" : "暂不可达";
@@ -532,15 +562,21 @@ internal sealed partial class Agent : IAgent
                     SharingState.Shared => "已发布", SharingState.Off => "未开启共享",
                     SharingState.Failed => "发布失败", _ => "发布状态未知"
                 };
-                return new DeviceRow(d.Id, d.Name, self, d.Id == roster.Owner, d.Port, local, status, desktop,
+                bool outside = state.Restricted(d.Id) && state.Mappings.GetValueOrDefault(d.Id) == 0;
+                return new DeviceRow(d.Id, d.Name, self, d.Id == roster.Owner, d.Port, outside ? 0 : local, status, desktop,
                     portErrors.GetValueOrDefault(d.Id) ?? mappings.GetValueOrDefault(d.Id)?.Failure ?? "", live, portUpdate, PendingRejoin(d.Id))
-                    { Usage = live ? usage : DesktopUsage.None, CanAssist = reported && seen!.CanAssist };
+                    {
+                        Usage = live ? usage : DesktopUsage.None, CanAssist = reported && seen!.CanAssist,
+                        OutsideRange = outside, Occupant = occupants.GetValueOrDefault(d.Id),
+                        Recovering = self ? frp.Recovery != null : reported && seen!.Recovering
+                    };
             }).ToArray();
             var removed = roster.Owner == Id ? (roster.Removed ?? []).Select(id => new RemovedDevice(id, state.RemovedNames?.GetValueOrDefault(id))).OrderBy(x => x.DisplayName).ThenBy(x => x.Id).ToArray() : [];
             string sync = directory == "主控暂不可达，等待主控上线" && rows.Any(d => d.IsOwner && d.Live)
                 ? "设备名单同步中断，正在重试" : directory;
             return new(Id, state.Settings, state.Server is { } s ? s with { Token = "" } : null, frp.Status, sync, roster.Owner == Id, roster.Blocked(Id), rows, removed, roster.Owner)
             {
+                Recovery = frp.Recovery,
                 Connections = sessions.SelectMany(p => p.Value.Where(t => desktopRelays.Contains(t) && !t.IsCancellationRequested)
                     .Select(t => (inboundSessions.Contains(t) ? "in" : "out") + "|" + p.Key)).Order().ToArray(),
                 Assisting = helping.Count == 0 ? [] : rows.Where(d => helping.GetValueOrDefault(d.Id)).Select(d => d.Name).ToArray()
@@ -557,12 +593,32 @@ internal sealed partial class Agent : IAgent
             {
                 var s = Current;
                 if (s.Registry.Find(Id) == null) throw new InvalidDataException("等待登记完成后再修改公布端口。");
+                if (s.Registry.Find(Id)?.Port != cmd.Port) DesktopPorts.Require(cmd.Port);
                 var request = new Announcement(s.Settings.Name, s.Settings.Start, cmd.Port, "port", Reserved(s));
                 Response response;
                 if (s.Registry.Owner == Id) { lock (gate) response = Register(Id, request); }
                 else response = await Peer(FrpProcess.Node(s.Registry.Owner), s.Registry.Owner, "registry", request, stopping.Token);
                 if (response.Ok && response.Registry != null) lock (gate) ApplyRegistry(response.Registry);
                 return response with { Registry = null };
+            }
+            if (cmd.Op is "map" or "assign-port" or "connect")
+            {
+                await updating.WaitAsync(stopping.Token);
+                try
+                {
+                    var current = Current;
+                    if (current.Registry.Find(cmd.Value) is { } device && device.Id != Id &&
+                        !current.Registry.Blocked(Id) && !current.Registry.Blocked(device.Id) &&
+                        (cmd.Op != "assign-port" || current.Registry.Owner == Id))
+                    {
+                        int port = cmd.Op == "connect" ? current.Mappings.GetValueOrDefault(cmd.Value) : cmd.Port;
+                        if (port == 0) port = device.Port;
+                        if (DesktopPorts.Allowed(port) && frp.UsesVisitor(port))
+                            await frp.Update(current, Id, control.Port, desktop.Port, stopping.Token, port);
+                    }
+                    lock (gate) return ChangeEntry(cmd);
+                }
+                finally { updating.Release(); }
             }
             lock (gate)
             {
@@ -586,42 +642,6 @@ internal sealed partial class Agent : IAgent
                     ApplyRegistry(r with { Removed = r.Removed!.Where(x => x != cmd.Value).ToArray(), Version = r.Version + 1 }, names);
                     return new();
                 }
-                if (cmd.Op is "assign-port" or "map" or "connect")
-                {
-                    var roster = state.Registry;
-                    bool assign = cmd.Op == "assign-port";
-                    if (assign && roster.Owner != Id) throw new InvalidOperationException("只有主控可以修改其他设备的对外访问端口。");
-                    var device = roster.Find(cmd.Value) ?? throw new InvalidDataException("未找到此设备。");
-                    if (device.Id == Id || roster.Blocked(device.Id) || roster.Blocked(Id)) throw new InvalidDataException("无法为本机或已撤销的设备设置访问入口。");
-                    int manual = cmd.Op == "connect" ? state.Mappings.GetValueOrDefault(device.Id) : cmd.Port;
-                    int port = Values.Port(!assign && manual == 0 ? device.Port : manual);
-                    if (assign && port == device.Port) return new(Port: port);
-                    var other = roster.List.FirstOrDefault(x => x.Id != device.Id && x.Port == port);
-                    if (other != null) throw new InvalidDataException($"端口 {port} 已由 {other.Name} 使用。");
-                    if ((state.Server?.LegacyPorts ?? []).Contains(port) || port == state.Settings.Target ||
-                        state.Mappings.Any(x => x.Key != device.Id && (x.Value == 0 ? state.Registry.Find(x.Key)?.Port : x.Value) == port))
-                        throw new InvalidDataException($"端口 {port} 已由本机其他入口保留。");
-                    if (assign)
-                    {
-                        long revision = checked(roster.Version + 1);
-                        var updated = device with { Port = port, PortRevision = revision };
-                        roster = roster with { Version = revision, Devices = roster.List.Select(x => x.Id == device.Id ? updated : x).ToArray() };
-                        manual = 0;
-                    }
-                    mappings.TryGetValue(device.Id, out var old);
-                    DesktopMapping? next = null;
-                    try
-                    {
-                        if (old?.Port != port) next = new DesktopMapping(this, device.Id, port);
-                        if (assign || !state.Mappings.TryGetValue(device.Id, out int last) || last != manual)
-                            Save(state with { Registry = roster, Mappings = new(state.Mappings) { [device.Id] = manual } });
-                        if (next != null) { mappings[device.Id] = next; old?.Dispose(); }
-                    }
-                    catch (SocketException) { next?.Dispose(); throw new InvalidDataException($"本地端口 {port} 已被占用，原端口仍有效。"); }
-                    catch { next?.Dispose(); throw; }
-                    portErrors.Remove(device.Id);
-                    return new(Port: port);
-                }
             }
             throw new InvalidDataException("未知操作。");
         }
@@ -631,10 +651,55 @@ internal sealed partial class Agent : IAgent
         }
         finally { admin.Release(); }
     }
+    private Response ChangeEntry(Command cmd)
+    {
+        var roster = state.Registry;
+        bool assign = cmd.Op == "assign-port";
+        if (assign && roster.Owner != Id) throw new InvalidOperationException("只有主控可以修改其他设备的对外访问端口。");
+        var device = roster.Find(cmd.Value) ?? throw new InvalidDataException("未找到此设备。");
+        if (device.Id == Id || roster.Blocked(device.Id) || roster.Blocked(Id)) throw new InvalidDataException("无法为本机或已撤销的设备设置访问入口。");
+        int manual = cmd.Op == "connect" ? state.Mappings.GetValueOrDefault(device.Id) : cmd.Port;
+        int port = Values.Port(!assign && manual == 0 ? device.Port : manual);
+        if (assign && port == device.Port) return new(Port: port);
+        if (assign || manual != 0 && state.Mappings.GetValueOrDefault(device.Id) != manual ||
+            manual == 0 && state.Restricted(device.Id)) DesktopPorts.Require(port);
+        var other = roster.List.FirstOrDefault(x => x.Id != device.Id && x.Port == port);
+        if (other != null) throw new InvalidDataException($"端口 {port} 已由 {other.Name} 使用。");
+        if ((state.Server?.LegacyPorts ?? []).Contains(port) || port == state.Settings.Target ||
+            state.Mappings.Any(x => x.Key != device.Id && (x.Value == 0 ? state.Registry.Find(x.Key)?.Port : x.Value) == port))
+            throw new InvalidDataException($"端口 {port} 已由本机其他入口保留。");
+        if (assign)
+        {
+            long revision = checked(roster.Version + 1);
+            var updated = device with { Port = port, PortRevision = revision };
+            roster = roster with { Version = revision, Devices = roster.List.Select(x => x.Id == device.Id ? updated : x).ToArray() };
+            manual = 0;
+        }
+        mappings.TryGetValue(device.Id, out var old);
+        DesktopMapping? next = null;
+        try
+        {
+            if (old?.Port != port) next = new DesktopMapping(this, device.Id, port);
+            if (assign || !state.Mappings.TryGetValue(device.Id, out int last) || last != manual)
+                Save(state with { Registry = roster, Mappings = new(state.Mappings) { [device.Id] = manual },
+                    RestrictedPorts = assign ? state.RestrictedPorts?.Where(id => id != device.Id).ToArray() : state.RestrictedPorts });
+            if (next != null) { mappings[device.Id] = next; old?.Dispose(); }
+        }
+        catch (SocketException)
+        {
+            next?.Dispose();
+            if (mappingAddress.Equals(IPAddress.Loopback) && TcpOwners.Name(port) is { } name)
+                throw new InvalidDataException($"本地端口 {port} 已被 {name} 占用，原端口仍有效。");
+            throw new InvalidDataException($"本地端口 {port} 已被占用，原端口仍有效。");
+        }
+        catch { next?.Dispose(); throw; }
+        portErrors.Remove(device.Id); occupants.Remove(device.Id);
+        return new(Port: port);
+    }
     private async Task<Response> Configure(Command cmd)
     {
         var old = Current; var cfg = cmd.Settings ?? throw new InvalidDataException("缺少本机设置。");
-        cfg = cfg with { Name = Values.Name(cfg.Name) }; Values.Port(cfg.Target); Values.Port(cfg.Start);
+        cfg = cfg with { Name = Values.Name(cfg.Name) }; Values.Port(cfg.Target); DesktopPorts.ValidateStart(cfg.Start, old.Settings.Start);
         var server = cmd.Server ?? old.Server ?? throw new InvalidDataException("缺少服务器设置。");
         if (server.Token == "" && old.Server != null) server = server with { Token = old.Server.Token };
         server.Validate();
@@ -648,7 +713,7 @@ internal sealed partial class Agent : IAgent
             lock (gate)
             {
                 next = state with { Settings = cfg, Server = server };
-                if (newGroup) next = next with { Registry = new(), Mappings = new(), RemovedNames = null, Tickets = null, RetiredIds = null };
+                if (newGroup) next = next with { Registry = new(), Mappings = new(), RemovedNames = null, Tickets = null, RetiredIds = null, RestrictedPorts = null };
                 if (createOwner) next = WithOwner(next, Id);
             }
             if (changed || createOwner)
@@ -657,12 +722,13 @@ internal sealed partial class Agent : IAgent
                 for (int i = 0; i < 10 && !ready; i++)
                 {
                     await frp.Update(next, Id, control.Port, desktop.Port, stopping.Token);
-                    ready = frp.Online && (!createOwner || frp.DirectoryActive);
+                    ready = frp.Recovery == null && frp.Online && (!createOwner || frp.DirectoryActive);
                     if (!ready) await Task.Delay(450, stopping.Token);
                 }
                 if (!ready)
                 {
-                    string problem = createOwner && frp.Online ? "主控登记入口不可用，请检查是否已有主控在线。" :
+                    string problem = frp.Recovery?.Kind == PortProblem.Exhausted ? DesktopPorts.InternalExhausted :
+                        createOwner && frp.Online ? "主控登记入口不可用，请检查是否已有主控在线。" :
                         "新服务器未通过登录验证。" + frp.Status + "。原设置已保留。";
                     await frp.Update(Current, Id, control.Port, desktop.Port, stopping.Token);
                     return new(false, problem);

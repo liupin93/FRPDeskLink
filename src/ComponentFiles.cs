@@ -118,6 +118,22 @@ internal static class ComponentFiles
         try { Discard(Path.Combine(root, $".FRPDeskLink-update-{id:N}")); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { }
     }
+
+    // A newly unpacked runtime or worker directory can briefly be locked on
+    // Windows. Recheck the source on every attempt and never replace a target.
+    internal static void MoveDirectory(string source, string destination)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            Regular(source);
+            try { Directory.Move(source, destination); return; }
+            catch (Exception e) when (attempt < 8 && e is IOException or UnauthorizedAccessException &&
+                (e.HResult & 0xffff) is 5 or 32 or 33 && Directory.Exists(source) && !Path.Exists(destination))
+            {
+                Thread.Sleep(250);
+            }
+        }
+    }
 }
 
 // All moves stay on the installation volume. Keep backups until the new process
@@ -127,22 +143,6 @@ internal sealed class ComponentInstall(string root, string stage, InstalledRelea
     private readonly List<(string Path, string? Backup, bool Tree)> changes = [];
     private string New => Path.Combine(stage, "new");
     private string Old => Path.Combine(stage, "old");
-
-    // Windows can report ACCESS_DENIED for a directory rename while a file
-    // inside it is still open. Never overwrite a destination during retries.
-    private static void MoveRuntime(string source, string destination)
-    {
-        for (int attempt = 0; ; attempt++)
-        {
-            ComponentFiles.Regular(source);
-            try { Directory.Move(source, destination); return; }
-            catch (IOException e) when (attempt < 8 && (e.HResult & 0xffff) is 5 or 32 or 33 &&
-                Directory.Exists(source) && !Path.Exists(destination))
-            {
-                Thread.Sleep(250);
-            }
-        }
-    }
 
     internal void Preflight()
     {
@@ -174,9 +174,9 @@ internal sealed class ComponentInstall(string root, string stage, InstalledRelea
         if (!target.Intact(root, "runtime") || !Directory.Exists(runtime))
         {
             string? backup = Directory.Exists(runtime) ? Path.Combine(Old, "dotnet") : null;
-            if (backup != null) MoveRuntime(runtime, backup);
+            if (backup != null) ComponentFiles.MoveDirectory(runtime, backup);
             changes.Add((runtime, backup, true));
-            MoveRuntime(Path.Combine(New, "dotnet"), runtime);
+            ComponentFiles.MoveDirectory(Path.Combine(New, "dotnet"), runtime);
         }
         foreach (var name in InstalledRelease.Required.Append(InstalledRelease.Receipt))
         {
@@ -213,8 +213,8 @@ internal sealed class ComponentInstall(string root, string stage, InstalledRelea
             {
                 if (tree)
                 {
-                    if (Directory.Exists(path)) MoveRuntime(path, Path.Combine(New, "dotnet"));
-                    if (backup != null) MoveRuntime(backup, path);
+                    if (Directory.Exists(path)) ComponentFiles.MoveDirectory(path, Path.Combine(New, "dotnet"));
+                    if (backup != null) ComponentFiles.MoveDirectory(backup, path);
                 }
                 else if (backup != null) File.Move(backup, path, true);
                 else File.Delete(path);

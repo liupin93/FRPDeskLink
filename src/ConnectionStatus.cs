@@ -18,6 +18,14 @@ internal sealed record ConnectionStatus(ConnectionTone Tone, string Label, strin
     {
         if (view.Network == "后台连接中断")
             return new(ConnectionTone.Failed, Ui.Message(view.Network), Ui.Message(view.Directory));
+        if (view.Recovery is { } issue)
+        {
+            string detail = issue.Deferred ? Ui.L("EventRecoveryDeferred") :
+                issue.Kind == PortProblem.Exhausted ? Ui.L("EventInternalExhausted") :
+                Ui.L(issue.Kind == PortProblem.Admin ? "EventAdminConflict" : "EventVisitorConflict");
+            if (issue.Port != 0) detail += " · " + (issue.Occupant == null ? issue.Port.ToString() : Ui.L("OccupiedBy", issue.Port, issue.Occupant));
+            return new(ConnectionTone.Warning, Ui.L("Recovering"), detail);
+        }
         if (view.Network is "等待服务器设置" or "FRP 登录或注册中")
             return new(ConnectionTone.Connecting, Ui.L("Connecting"));
         if (view.Server == null)
@@ -36,6 +44,9 @@ internal sealed record ConnectionStatus(ConnectionTone Tone, string Label, strin
 
         if (view.Directory == Agent.RejoinRequested)
             return new(ConnectionTone.Warning, Ui.L("TrayReview"), Ui.Message(view.Directory));
+        if (view.Directory == DesktopPorts.Exhausted || view.Directory == DesktopPorts.Start)
+            return new(ConnectionTone.Warning, Ui.L(view.Directory == DesktopPorts.Start ? "OldControllerPort" : "EventDesktopExhausted"),
+                Ui.Message(view.Directory));
         if (view.Owner && view.Directory.StartsWith("主控登记入口未就绪", StringComparison.Ordinal))
             return new(ConnectionTone.Failed, Ui.L("ControllerFailed"), Ui.Message(view.Directory));
         bool waiting = view.Directory is "主控暂不可达，等待主控上线" or "等待主控上线";
@@ -48,6 +59,12 @@ internal sealed record ConnectionStatus(ConnectionTone Tone, string Label, strin
             return new(ConnectionTone.Warning, Ui.L("TraySync"), Ui.Message(view.Directory));
         if (view.Settings.Publish && view.Devices is [{ Desktop: "发布失败" }, ..])
             return new(ConnectionTone.Warning, Ui.L("TrayShareFailed"), Ui.L("TrayCheckSharing"));
+        if (view.Devices.FirstOrDefault(d => d.PortConflict) is { } entry)
+            return new(ConnectionTone.Warning, Ui.L(entry.OutsideRange ? "OldControllerPort" : "LocalConflict"), entry.Explanation);
+        if (DesktopPorts.Legacy(view.Settings.Start))
+            return new(ConnectionTone.Warning, Ui.L("OldControllerPort"), Ui.L("LegacyStart"));
+        if (view.Devices.Any(d => DesktopPorts.Legacy(d.Port) || DesktopPorts.Legacy(d.LocalPort)))
+            return new(ConnectionTone.Warning, Ui.L("OldControllerPort"), Ui.L("LegacyPort"));
         return new(ConnectionTone.Ready, Ui.L("Connected"));
     }
 }

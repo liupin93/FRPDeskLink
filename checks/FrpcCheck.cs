@@ -61,7 +61,7 @@ internal static partial class Checks
         }
         var state = LocalState.Create();
         var id = ServerProfile.CertificateId(state);
-        var profile = ServerProfile.Create("component", Agent.WithOwner(state with { Server = live, Settings = new("A", 25010, Publish: true) }, id));
+        var profile = ServerProfile.Create("component", Agent.WithOwner(state with { Server = live, Settings = new("A", 7710, Publish: true) }, id));
         store.SaveCatalog(store.LoadCatalog().Put(profile) with { ActiveId = profile.Id });
         await using (var manager = new ProfileManager(dir, client))
         {

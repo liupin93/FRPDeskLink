@@ -11,7 +11,7 @@ internal static partial class Checks
         var store = new Storage(path);
         var first = store.Load();
         var id = ServerProfile.CertificateId(first);
-        first = Agent.WithOwner(first with { Server = initial, Settings = new("A", 25010), Mappings = new() { ["custom"] = 25006 } }, id);
+        first = Agent.WithOwner(first with { Server = initial, Settings = new("A", 7610), Mappings = new() { ["custom"] = 25006 } }, id);
         store.Save(first);
         await CheckHistory(root, first);
         var original = File.ReadAllBytes(Path.Combine(path, "device.dat"));
@@ -71,7 +71,7 @@ internal static partial class Checks
                     store.LoadCatalog().Find(a)!.MatchesAlias("DEFAULT SERVER"), "migrated alias follows the tray language");
                 Ui.Use(LanguageChoice.Chinese);
                 await Wait("active server online", () => manager.Running!.View().Network == "FRP 已连接");
-                var configured = await peer.Execute(new("settings", Settings: new("B", 25010, rdp, true), Server: initial));
+                var configured = await peer.Execute(new("settings", Settings: new("B", 7610, rdp, true), Server: initial));
                 Must(configured.Ok, "configure mock desktop");
                 await Wait("peer ready", () => manager.View().Devices.Any(x => x.Id == peer.Id && x.Live && x.Desktop == "已发布"));
                 Guid b, c;
@@ -89,8 +89,8 @@ internal static partial class Checks
                         await manager.Execute(new("cancel-probe", ProbeId: pending));
                         Must((await test.WaitAsync(TimeSpan.FromSeconds(3))).Message == "已取消连接测试。", "cancel pending login");
                     }
-                    b = await Add("Beta", second, 25020, true);
-                    c = await Add("Gamma", third, 25030, false);
+                    b = await Add("Beta", second, 7620, true);
+                    c = await Add("Gamma", third, 7630, false);
                     await Run(new("save-profile", Alias: "Alpha", Server: manager.View().Server, Settings: manager.View().Settings, ProfileId: a));
                     Must(!manager.View().Profiles.Single(x => x.Id == a).DefaultAlias && manager.View().Alias == "Alpha",
                         "a custom name replaces the localized default");
@@ -103,7 +103,7 @@ internal static partial class Checks
                 }
                 await Wait("session drained", () => manager.View().Connections.Length == 0);
                 await Switch(b);
-                Must(manager.View().Devices.Single().Port == 25020 && manager.View().Owner && manager.Id != id, "independent second owner");
+                Must(manager.View().Devices.Single().Port == 7620 && manager.View().Owner && manager.Id != id, "independent second owner");
                 await Switch(c);
                 Must(!manager.View().Owner && manager.View().WaitingForRegistration, "controller offline never self-elects");
                 await Switch(a);
@@ -111,9 +111,9 @@ internal static partial class Checks
                 await Switch(b);
                 await Switch(c);
                 await Switch(a);
-                Must(store.LoadCatalog().Find(b)!.State.Registry.List.Single().Port == 25020 &&
+                Must(store.LoadCatalog().Find(b)!.State.Registry.List.Single().Port == 7620 &&
                     manager.View().Devices.Any(x => x.Id == peer.Id), "repeat A-B-C-A retains independent assignments");
-                Must(!(await manager.Execute(new("port", Port: 26002, ProfileId: b))).Ok, "rejects delayed command from B");
+                Must(!(await manager.Execute(new("port", Port: 7602, ProfileId: b))).Ok, "rejects delayed command from B");
                 var proof = await Test(b);
                 servers[0].Kill(); await servers[0].WaitForExitAsync();
                 Must(!(await manager.Execute(new("activate", ProfileId: b, ExpectedActive: a, ProbeId: proof))).Ok &&
@@ -122,7 +122,7 @@ internal static partial class Checks
                 var migrated = Start(); await Task.Delay(350);
                 await Run(new("save-profile", Alias: "Alpha", ProfileId: a, ExpectedActive: a, Server: migrated,
                     ProbeId: await Test(a, migrated), Settings: manager.View().Settings));
-                Must(manager.Id == id && manager.View().Devices.Length == 2 && manager.View().Devices[0].Port == 25010, "server migration retains owner and ports");
+                Must(manager.Id == id && manager.View().Devices.Length == 2 && manager.View().Devices[0].Port == 7610, "server migration retains owner and ports");
                 foreach (int days in new[] { 1, 30, 99, 100, 0 })
                     Must((await manager.Execute(new("retention", Port: days))).Ok == (days is >= 1 and <= 99), "retention " + days);
                 async Task<LogEntry[]> History(Guid profile) =>

@@ -4,7 +4,7 @@
 
 FRPDeskLink is a tray app for 64-bit Windows 10 and later. It connects PCs through an existing FRP server. Pick a computer from the device list to launch Windows Remote Desktop.
 
-**[Download FRPDeskLink 1.9.3 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.9.3-full-win-x64.zip?raw=true)**
+**[Download FRPDeskLink 1.9.4 for Windows x64 (full ZIP, about 81 MiB)](dist/full/FRPDeskLink-v1.9.4-full-win-x64.zip?raw=true)**
 
 Extract the full ZIP into an empty folder and run `FRPDeskLink.exe`. Keep `dotnet`, `tools`, `frpc.exe` and `release.json` together. No system-wide .NET installation is required.
 
@@ -33,7 +33,7 @@ Share the server token only with trusted devices. Desktop sharing is off by defa
 - **Configuration protection** Windows DPAPI encrypts server settings and backups. The client sends runtime configuration to frpc through a local pipe and leaves no plaintext runtime JSON files.
 
 - **Language** follows the Windows display language on first launch. Chinese locales use Simplified Chinese. The fallback is English. A selection in **Settings → 语言 / Language** takes effect immediately.
-- **Ports** stay with each device identity. The controller checks for conflicts before a change. You can also adjust a mapping on the connecting PC alone.
+- **Sharing a server with FRPLINK** Both apps can use the same frps host, port (typically 7000) and token. Each manages its own frpc. New desktop entries and local mappings use **7001–7999**. FRPLINK uses ports from **8000** as needed. Existing ports keep working. Internal port conflicts recover automatically without changing your desktop address.
 - **Tray** mode keeps connections active when you minimize or close the window. Hover over the icon to see the active server, this PC’s name and role, connection status, local desktop activity and the number of other PCs online. Click for troubleshooting details or settings. Exiting stops the connections and frpc processes managed by the app.
 - **Start at boot** optionally uses Windows Task Scheduler to connect before sign-in. The app installs no Windows service.
 
