@@ -79,7 +79,7 @@ internal static partial class Checks
         {
             executable = package.Helper;
             File.Copy(original, executable);
-            File.Copy(TestArchive(workspace, root, UpdateRelease.ArchiveName(targetVersion)), package.Archive);
+            File.Copy(TestArchive(workspace, UpdateRelease.ArchiveName(targetVersion)), package.Archive);
             hash = Blob(File.OpenRead(package.Archive));
         }
 

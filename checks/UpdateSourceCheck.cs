@@ -131,13 +131,12 @@ internal static partial class Checks
 
         routes.Calls.Clear();
         var bridgeName = UpdateRelease.ArchiveName(BridgeVersion);
-        var bridge = new FileInfo(TestArchive(workspace, root, bridgeName));
-        string blob = Blob(bridge.OpenRead());
+        const string blob = "17b0fa49bc46e56bc486761e6e76558d22d063f3";
         var directory = System.Text.Json.JsonSerializer.Serialize(new[] { new { name = bridgeName, type = "file", sha = blob } });
         routes.Intercept = (request, _) => Task.FromResult<HttpResponseMessage?>(request.RequestUri!.Host == Routes.Gitee
             ? new(HttpStatusCode.OK) { Content = new StringContent(directory) } : null);
         using (var catalog = await feed.FetchForPeer(new(), ct))
-            Must(catalog.Info.Version == BridgeVersion && catalog.Info.Size == bridge.Length && catalog.Info.Blob == blob &&
+            Must(catalog.Info.Version == BridgeVersion && catalog.Info.Size == 76_599_062 && catalog.Info.Blob == blob &&
                 routes.Calls.Count == 1, "a matching Gitee bridge listing needs no GitHub API or ZIP request");
 
         routes.Calls.Clear();

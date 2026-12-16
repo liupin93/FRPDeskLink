@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -14,36 +13,22 @@ internal static partial class Checks
     internal static string Dist(string workspace) =>
         Environment.GetEnvironmentVariable("FRPDESKLINK_TEST_DIST") ?? Path.Combine(workspace, "dist");
 
-    // Keep legacy migration fixtures out of the live update feed. Both mirrors
-    // contain this last release before the three-version retention policy.
-    private static string TestArchive(string workspace, string root, string relative)
+    // Retired releases live outside the public feed and the Git object database.
+    private static string TestArchive(string workspace, string relative)
     {
         string current = Path.Combine(Dist(workspace), relative);
         if (File.Exists(current)) return current;
 
-        const string snapshot = "b37bba4a103af70cac776dc43b9446347d6f36cf";
-        string archive = Path.Combine(root, "history", relative);
-        if (File.Exists(archive)) return archive;
-        Directory.CreateDirectory(Path.GetDirectoryName(archive)!);
-        var start = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = workspace, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            ArgumentList = { "cat-file", "blob", $"{snapshot}:dist/{relative}" }
-        };
-        start.Environment["GIT_NO_LAZY_FETCH"] = "1";
-        using var git = Process.Start(start) ?? throw new IOException("Cannot start Git for upgrade fixtures.");
-        string temp = archive + ".partial";
-        try
-        {
-            using (var output = File.Create(temp)) git.StandardOutput.BaseStream.CopyTo(output);
-            git.WaitForExit();
-            if (git.ExitCode != 0)
-                throw new IOException($"Missing upgrade fixture {relative}. Use a full Git clone containing {snapshot}.");
-            File.Move(temp, archive);
-            return archive;
-        }
-        finally { File.Delete(temp); }
+        string folder = Environment.GetEnvironmentVariable("FRPDESKLINK_TEST_ARCHIVES")
+            ?? Path.Combine(workspace, "..", "FRPDeskLink-Backups", "upgrade-fixtures");
+        string archive = Path.GetFullPath(Path.Combine(folder, relative));
+        if (!File.Exists(archive))
+            throw new FileNotFoundException($"Missing {relative}. Set FRPDESKLINK_TEST_ARCHIVES to the archived dist directory.", archive);
+        using var stream = File.OpenRead(archive);
+        string checksum = Convert.ToHexStringLower(SHA256.HashData(stream));
+        if (!File.ReadLines(Path.Combine(workspace, "checks", "upgrade-fixtures.sha256")).Contains($"{checksum}  {relative}"))
+            throw new InvalidDataException($"Unrecognized upgrade fixture: {relative}");
+        return archive;
     }
 
     private sealed class TestSources : HttpMessageHandler
@@ -217,9 +202,9 @@ internal static partial class Checks
 
         if (mode == "update-network") return 0;
         CheckLicenseMigration(Path.Combine(root, "notices"));
-        string zip = TestArchive(workspace, root, UpdateRelease.ArchiveName(BridgeVersion));
-        CheckLegacyBridge(TestArchive(workspace, root, "FRPDeskLink-1.7.2-win-x64.zip"),
-            TestArchive(workspace, root, "FRPDeskLink-v1.7.2-win-x64.zip"));
+        string zip = TestArchive(workspace, UpdateRelease.ArchiveName(BridgeVersion));
+        CheckLegacyBridge(TestArchive(workspace, "FRPDeskLink-1.7.2-win-x64.zip"),
+            TestArchive(workspace, "FRPDeskLink-v1.7.2-win-x64.zip"));
         string hash = Blob(File.OpenRead(zip));
         var package = new LegacyPackage(root, Guid.NewGuid());
         package.Create();

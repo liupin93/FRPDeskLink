@@ -58,9 +58,9 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 在命令末尾追加 `ui` 可验证窗口和托盘，`cleanup` 验证取消与确认清理，`boot` 验证计划任务定义、后台接入和连接保持。测试使用模拟凭据及独立注册表项，不会注册真实任务。
 
-追加 `profiles` 可验证三台回环服务器切换、身份隔离、迁移、加密日志与回退。追加 `language` 可单独检查中英文资源、配置导入和错误提示，无需启动 FRP。`presence` 模拟心跳和主控同步中断，验证桌面连接两端的在线状态和托盘计数。仓库内有对应的正式签名 ZIP 时，追加 `update` 可验证签名、许可目录迁移、后台副本选择和回滚。`rejoin` 验证清空后的重新登记。`update-live` 会从公开目录下载并验证分包，需等 1.8.0 或更高版本的签名清单发布后运行。
+追加 `profiles` 可验证三台回环服务器切换、身份隔离、迁移、加密日志与回退。追加 `language` 可单独检查中英文资源、配置导入和错误提示，无需启动 FRP。`presence` 模拟心跳和主控同步中断，验证桌面连接两端的在线状态和托盘计数。备好签名升级样本后，追加 `update` 可验证签名、许可目录迁移、后台副本选择和回滚。`rejoin` 验证清空后的重新登记。`update-live` 会从公开目录下载并验证分包，需等 1.8.0 或更高版本的签名清单发布后运行。
 
-`update-network` 模拟下载源切换、登录限制、断点续传和损坏文件。`update-group` 使用本地 frps、三个隔离客户端和签名包，检查自动选择、切换设备、取消及撤销授权。升级回归测试需要完整的 Git 历史，测试程序会将已下架的安装包从提交 `b37bba4` 读取到测试目录。
+`update-network` 模拟下载源切换、登录限制、断点续传和损坏文件。`update-group` 使用本地 frps、三个隔离客户端和签名包，检查自动选择、切换设备、取消及撤销授权。`update`、`update-group` 和 `components` 涉及已下架的版本。请按[签名与测试说明](docs/Signing.zh-CN.md)准备旧版 ZIP，将 `FRPDESKLINK_TEST_ARCHIVES` 指向样本目录。`update-network` 无需旧版 ZIP。
 
 追加 `frpc` 可检查本机组件导入、双向 STCP 互测、恢复及中断回退。追加 `components` 可检查真实分包的签名、下载请求、完整包一致性、组件修复和后台回滚。使用签名预览目录测试时设置 `FRPDESKLINK_TEST_DIST` 指向该目录。
 
