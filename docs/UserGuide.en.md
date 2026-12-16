@@ -80,13 +80,13 @@ From 1.9.3 the controller and other clients display each computer's sharing stat
 
 For a new installation, download the full ZIP linked on the home page. Keep `dotnet`, `frpc.exe`, `tools`, `release.json` and the license files beside the app. Hover over the version in **About** to see the installed .NET and frpc versions.
 
-Versions 1.7.0 and 1.7.1 go through 1.7.2 first. Versions 1.7.2–1.7.4 download the 1.7.5 bridge. After restarting, the bridge checks for the component release and continues migration when available. The first migration downloads a private .NET 10 Desktop runtime and can restart the app twice. If interrupted, retry from the version button in 1.7.5.
+The download directory keeps the three most recent stable releases. The bridge packages required by **1.7.4 and earlier** have been retired. Follow the [manual upgrade steps](#first-migration-or-manual-upgrade) with the latest full ZIP and keep the existing user data. Clients running 1.7.5 or later can skip intermediate releases.
 
 After a successful update or on first launch after a manual upgrade, the app moves the four notices, removes identical duplicates and deletes the old `许可证` folder once empty. It retries locked files on the next launch. It leaves unrelated files, subfolders and conflicting copies in place.
 
-### Update from within version 1.7.0 or later
+### Update from within version 1.7.5 or later
 
-**Upgrading from 1.6.0 or 1.6.1** can still trigger an approval prompt after the connection closes. For PCs with Start at boot enabled, follow the manual steps below with local access or a separate connection.
+The first migration from 1.7.5 downloads the required private runtime. If the app cannot start or an old dependency is no longer available, upgrade manually with the latest full ZIP.
 
 1. The tray app checks the [GitHub folder](https://github.com/liupin93/FRPDeskLink/tree/main/dist) and [Gitee folder](https://gitee.com/liup666/FRPDeskLink/tree/main/dist) at startup and every six hours. If neither responds, it retries after 15 minutes. Click the current version at the bottom left to check manually. These requests do not include your FRP server settings.
 2. Click **New version** to begin. Only a new app release triggers component checks. The updater skips downloads and speed tests for unchanged, intact .NET and frpc installations. Starting in 1.9.1, it tests GitHub Raw and Gitee in parallel for every required package and tries the faster source first. The button shows the source and progress. Click again to cancel. Skipping releases downloads only the required target components.
@@ -100,7 +100,7 @@ If a damaged runtime prevents startup, close the app and run `tools\Maintenance.
 
 ### Download recovery, Windows proxy and group assistance
 
-**Component downloads require version 1.7.5 or later on both PCs.** Version 1.7.4 can still request the bridge using the original protocol.
+**Component downloads require version 1.7.5 or later on both PCs.**
 
 1. **Retry on this PC first.** Retry after changing your Windows proxy settings. The updater selects sources separately for the signed catalog and each package. It uses the GitHub API for a file only when both direct sources fail to provide a valid copy. It skips sign-in pages. For Gitee it allows one HTTPS redirect to the same repository and file on `raw.giteeusercontent.com`, including for speed tests and resumed transfers. Versions through 1.9.0 still use their original download logic. If that first upgrade fails, download the full ZIP manually.
 2. **Confirm on the requesting PC.** Scheduled checks retry locally. If a manual check fails, **Check via group** only retrieves release information. Starting the update still tries this PC's own connection first. **Update via group** appears only after local sources fail and a compatible PC is online. Canceling sends no request to the group. The next retry starts locally.

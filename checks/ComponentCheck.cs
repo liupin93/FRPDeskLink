@@ -83,7 +83,7 @@ internal static partial class Checks
         }
 
         var bridge = Path.Combine(root, "FRPDeskLink-1.7.5-win-x64");
-        ZipFile.ExtractToDirectory(Path.Combine(dist, UpdateRelease.ArchiveName(BridgeVersion)), root);
+        ZipFile.ExtractToDirectory(TestArchive(workspace, root, UpdateRelease.ArchiveName(BridgeVersion)), root);
         string stage = Path.Combine(root, "stage");
         var status = new Status();
         web.FailRuntime = true;
@@ -108,8 +108,8 @@ internal static partial class Checks
         // Exercise the first split release, the last single-profile client and recent releases.
         foreach (string version in new[] { "1.8.0", "1.8.1", "1.9.0", "1.9.1", "1.9.2", "1.9.3" })
         {
-            string original = Path.Combine(dist, "full", $"FRPDeskLink-v{version}-full-win-x64.zip");
-            if (index.Version <= Version.Parse(version) || !File.Exists(original)) continue;
+            if (index.Version <= Version.Parse(version)) continue;
+            string original = TestArchive(workspace, root, $"full/FRPDeskLink-v{version}-full-win-x64.zip");
             string installed = Path.Combine(root, "original-" + version), patch = Path.Combine(root, "patch-" + version);
             ZipFile.ExtractToDirectory(original, installed);
             var previous = InstalledRelease.Read(installed);

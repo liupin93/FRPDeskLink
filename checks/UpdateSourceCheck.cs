@@ -131,7 +131,7 @@ internal static partial class Checks
 
         routes.Calls.Clear();
         var bridgeName = UpdateRelease.ArchiveName(BridgeVersion);
-        var bridge = new FileInfo(Path.Combine(Dist(workspace), bridgeName));
+        var bridge = new FileInfo(TestArchive(workspace, root, bridgeName));
         string blob = Blob(bridge.OpenRead());
         var directory = System.Text.Json.JsonSerializer.Serialize(new[] { new { name = bridgeName, type = "file", sha = blob } });
         routes.Intercept = (request, _) => Task.FromResult<HttpResponseMessage?>(request.RequestUri!.Host == Routes.Gitee

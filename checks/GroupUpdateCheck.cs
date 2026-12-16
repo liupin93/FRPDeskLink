@@ -95,7 +95,7 @@ internal static partial class Checks
         Func<Agent, string, int, bool, bool, Task> configure, int portA, int portB)
     {
         var version = BridgeVersion;
-        string archive = Path.Combine(Dist(workspace), UpdateRelease.ArchiveName(version));
+        string archive = TestArchive(workspace, root, UpdateRelease.ArchiveName(version));
         string blob = Blob(File.OpenRead(archive));
         var masterSource = new ReleaseServer(archive, version, blob);
         var memberSource = new ReleaseServer(archive, version, blob);

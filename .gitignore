@@ -10,32 +10,14 @@ FRPDeskLink-Signing/
 
 # Allow only reviewed ZIP packages, never extracted files or update staging folders.
 /dist/*
-!/dist/FRPDeskLink-1.5.0-win-x64.zip
-!/dist/FRPDeskLink-1.6.0-win-x64.zip
-!/dist/FRPDeskLink-1.6.1-win-x64.zip
-!/dist/FRPDeskLink-1.7.0-win-x64.zip
-!/dist/FRPDeskLink-1.7.1-win-x64.zip
-!/dist/FRPDeskLink-1.7.2-win-x64.zip
-!/dist/FRPDeskLink-v1.7.2-win-x64.zip
-!/dist/FRPDeskLink-v1.7.3-win-x64.zip
-!/dist/FRPDeskLink-v1.7.4-win-x64.zip
-!/dist/FRPDeskLink-v1.7.5-win-x64.zip
 !/dist/latest.json
 !/dist/client/
 !/dist/runtime/
 !/dist/frp/
 !/dist/full/
 /dist/*/*
-!/dist/client/FRPDeskLink-v1.8.0-win-x64.zip
-!/dist/client/FRPDeskLink-v1.8.1-win-x64.zip
 !/dist/runtime/dotnet-desktop-10.0.16-win-x64.zip
 !/dist/frp/frpc-0.68.1-win-x64.zip
-!/dist/full/FRPDeskLink-v1.8.0-full-win-x64.zip
-!/dist/full/FRPDeskLink-v1.8.1-full-win-x64.zip
-!/dist/client/FRPDeskLink-v1.9.0-win-x64.zip
-!/dist/full/FRPDeskLink-v1.9.0-full-win-x64.zip
-!/dist/client/FRPDeskLink-v1.9.1-win-x64.zip
-!/dist/full/FRPDeskLink-v1.9.1-full-win-x64.zip
 !/dist/client/FRPDeskLink-v1.9.2-win-x64.zip
 !/dist/full/FRPDeskLink-v1.9.2-full-win-x64.zip
 !/dist/client/FRPDeskLink-v1.9.3-win-x64.zip

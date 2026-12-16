@@ -27,7 +27,7 @@ Share the server token only with trusted devices. Desktop sharing is off by defa
 - **About** See the app, .NET and selected frpc versions, running status and developer details. Copy the contact email or open the GitHub, Gitee and license pages.
 - **FRP components** In Settings, import a trusted Windows x64 ZIP or matching frpc.exe and frps.exe files. A local test checks compatibility before switching all servers on this PC to a newer version. A failed switch rolls back automatically. You can also restore the bundled version. See [Manage FRP components](docs/UserGuide.en.md#manage-frp-components). Run the checks with `frpc` to exercise import, STCP and recovery.
 - **Sharing status** Upgrade the group to 1.9.3 to distinguish **Sharing off**, **Shared** and **Failed to share** on each PC. Desktop activity is shown separately.
-- **Updates** Existing 1.7.x clients migrate through 1.7.5. From 1.8.0, a new app release specifies the required .NET and frpc versions. When both components are intact and unchanged, the updater downloads only the client ZIP. Approve any boot migration while still connected. On 1.6.x with Start at boot enabled, read the [manual upgrade instructions](docs/UserGuide.en.md) first.
+- **Updates** Version 1.7.5 and later can update directly to the latest release. For 1.7.4 and earlier, follow the [manual upgrade instructions](docs/UserGuide.en.md#first-migration-or-manual-upgrade) with the latest full ZIP. A new app release triggers component checks. If .NET and frpc are intact and unchanged, the updater downloads only the client ZIP.
 - **Update sources** Starting in 1.9.1, the updater checks GitHub Raw and Gitee in parallel using the current Windows proxy settings. For each required package it tries the faster direct source first. It uses the GitHub API only if both direct sources fail to provide a valid file. The update button shows the source and progress.
 - **Download recovery** If this PC cannot download, select **Update via group**. The app picks an online helper automatically. The helper shows a status message and streams the ZIP without caching it. Relaying component packages requires 1.7.5 or later on both PCs.
 - **Configuration protection** Windows DPAPI encrypts server settings and backups. The client sends runtime configuration to frpc through a local pipe and leaves no plaintext runtime JSON files.
@@ -60,7 +60,7 @@ Append `ui` to exercise the window and tray, `cleanup` to test canceling and con
 
 Append `profiles` to test three loopback servers, identity isolation, migration, encrypted logs and recovery. Append `language` to check Chinese and English resources, configuration imports and error messages without starting FRP. Use `presence` to check both ends of a desktop session and the tray count during heartbeat and controller sync outages. With a matching signed release in `dist`, append `update` to test signatures, license folder migration, boot selection and rollback. Use `rejoin` for client resets. Run `update-live` after the signed catalog for 1.8.0 or later is available on the public mirrors.
 
-`update-network` simulates switching sources, sign-in restrictions, partial downloads and corrupt files. `update-group` uses local frps, three isolated clients and a signed ZIP in `dist` to test automatic selection, failover, cancellation and revocation.
+`update-network` simulates source switching, sign-in restrictions, partial downloads and corrupt files. `update-group` uses a local frps, three isolated clients and a signed ZIP to test automatic selection, failover, cancellation and revocation. Upgrade tests require a full Git clone. They read retired packages from commit `b37bba4` into the test directory.
 
 Append `components` to check package signatures, download requests, full ZIP parity, repair and boot fallback. Set `FRPDESKLINK_TEST_DIST` to exercise a signed preview directory.
 
@@ -68,7 +68,7 @@ Append `components` to check package signatures, download requests, full ZIP par
 
 Increment the three-part app version and run `pwsh -NoProfile -File ./build.ps1 -SignRelease`. The build looks up the stable .NET 10 patch and reads the version of the supplied frpc. It reuses existing component ZIPs and hashes, rejecting different content under the same version.
 
-Under `dist`, the `client` folder holds the app, `runtime` and `frp` use independent versions, and `full` holds the complete download. The signed `latest.json` binds all four ZIPs. Review the file allowlist in `.gitignore` and both README links. Publish identical artifacts on GitHub and Gitee, with the catalog last. Keep the old compatibility ZIPs at the root and all future versions in their subdirectories. See [release signing and backup](docs/Signing.en.md).
+Keep the three most recent stable releases in both `dist/client` and `dist/full`. Retain every dependency required by those releases in `dist/runtime` and `dist/frp`. The signed `dist/latest.json` points to the newest release. Update the allowlist in `.gitignore` and both README links. Publish identical files on GitHub and Gitee, with the catalog last. See [release signing and backup](docs/Signing.en.md).
 
 ## License
 
