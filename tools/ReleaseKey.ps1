@@ -7,7 +7,7 @@ using namespace System.Text
 
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Initialize','ShowPassword','RestorePassword','Sign','SignManifest','Check')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Initialize','ShowPassword','RestorePassword','Sign','SignManifest','Check','Migrate')][string]$Action,
     [string]$Archive,
     [string]$Executable
 )
@@ -18,12 +18,21 @@ $privateFile = Join-Path $directory 'release-signing.encrypted.pem'
 $protectedFile = Join-Path $directory 'release-password.dpapi'
 $publicFile = Join-Path $PSScriptRoot '..\src\ReleasePublicKey.txt'
 
+function Write-NewKeyFile([string]$path, [byte[]]$bytes) {
+    $file = [File]::Open($path, [FileMode]::CreateNew, [FileAccess]::Write, [FileShare]::None)
+    try {
+        try { $file.Write($bytes,0,$bytes.Length); $file.Flush($true) } finally { $file.Dispose() }
+    } catch {
+        [File]::Delete($path)
+        throw
+    }
+}
+
 function Save-LocalPassword([string]$value) {
     $clear = [Encoding]::UTF8.GetBytes($value)
     try {
         $cipher = [ProtectedData]::Protect($clear, $null, [DataProtectionScope]::CurrentUser)
-        $file = [File]::Open($protectedFile, [FileMode]::CreateNew, [FileAccess]::Write, [FileShare]::None)
-        try { $file.Write($cipher,0,$cipher.Length); $file.Flush($true) } finally { $file.Dispose() }
+        Write-NewKeyFile $protectedFile $cipher
     } finally { [CryptographicOperations]::ZeroMemory($clear) }
 }
 
@@ -50,6 +59,19 @@ function Set-KeyDirectory {
     [FileSystemAclExtensions]::SetAccessControl($dir,$acl)
 }
 
+function Import-VerifiedReleaseKey([ECDsa]$key, [string]$pem, [string]$password) {
+    $key.ImportFromEncryptedPem($pem,$password)
+    if ([Convert]::ToBase64String($key.ExportSubjectPublicKeyInfo()) -cne [File]::ReadAllText($publicFile).Trim()) {
+        throw 'Signing key does not match the pinned release public key.'
+    }
+}
+
+if ($Action -eq 'Migrate') {
+    . "$PSScriptRoot\SigningKeyMigration.ps1"
+    Start-SigningKeyMigration
+    return
+}
+
 $key = [ECDsa]::Create([ECCurve+NamedCurves]::nistP256)
 try {
     if ($Action -eq 'Initialize') {
@@ -61,8 +83,7 @@ try {
         $password = [Convert]::ToBase64String([RandomNumberGenerator]::GetBytes(32))
         $encrypted = $key.ExportEncryptedPkcs8PrivateKeyPem($password,$pbe)
         Save-LocalPassword $password
-        $out = [File]::Open($privateFile,[FileMode]::CreateNew,[FileAccess]::Write,[FileShare]::None)
-        try { $out.Write([Encoding]::ASCII.GetBytes($encrypted)); $out.Flush($true) } finally { $out.Dispose() }
+        Write-NewKeyFile $privateFile ([Encoding]::ASCII.GetBytes($encrypted))
         $public = [Convert]::ToBase64String($key.ExportSubjectPublicKeyInfo())
         [File]::WriteAllText($publicFile,$public + [Environment]::NewLine,[Encoding]::ASCII)
     }
@@ -72,10 +93,7 @@ try {
         $secret = Read-Host 'Enter your backup passphrase' -AsSecureString
         $password = [Net.NetworkCredential]::new('',$secret).Password
     } else { $password = Read-LocalPassword }
-    $key.ImportFromEncryptedPem([File]::ReadAllText($privateFile),$password)
-    if ([Convert]::ToBase64String($key.ExportSubjectPublicKeyInfo()) -cne [File]::ReadAllText($publicFile).Trim()) {
-        throw 'Signing key does not match the pinned release public key.'
-    }
+    Import-VerifiedReleaseKey $key ([File]::ReadAllText($privateFile)) $password
     if ($Action -eq 'RestorePassword') { Save-LocalPassword $password }
     if ($Action -eq 'ShowPassword') {
         # Only an explicit interactive command displays the backup password. Never print it to a terminal or log.

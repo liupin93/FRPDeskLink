@@ -66,6 +66,8 @@ dotnet run --project checks/DeskLink.Checks.csproj -- $PWD.Path $testDir
 
 ## 维护者发布流程
 
+换发布电脑时，在可信的项目副本中双击 [tools/SigningKey.cmd](tools/SigningKey.cmd)。旧电脑选 1 导出加密备份，新电脑选 2 导入并登记密码，选 3 验证。请将迁移密码与备份文件分开保存。
+
 增加项目三段版本号，运行 `pwsh -NoProfile -File ./build.ps1 -SignRelease`。脚本只在构建时查询微软 .NET 10 稳定补丁，读取本地 frpc 的实际版本。依赖版本未变时沿用已有 ZIP 和哈希。版本相同但内容冲突时构建会停止。
 
 `dist/client` 和 `dist/full` 各保留最近三个正式版本。`runtime` 和 `frp` 按组件版本保留这三版用到的所有依赖，`dist/latest.json` 只指向最新一版。每次发布同步更新 `.gitignore` 的文件白名单和两个首页链接。GitHub 和 Gitee 使用相同的文件，先放包、最后更新清单。详见[发布签名与备份](docs/Signing.zh-CN.md)。

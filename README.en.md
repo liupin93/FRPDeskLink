@@ -66,6 +66,8 @@ Append `components` to check package signatures, download requests, full ZIP par
 
 ## Publishing an update
 
+To move signing to a new PC, double-click [tools/SigningKey.cmd](tools/SigningKey.cmd) in a trusted checkout. Choose 1 to export on the old PC, then 2 to import and 3 to verify on the new PC. Store the migration passphrase separately from the backup.
+
 Increment the three-part app version and run `pwsh -NoProfile -File ./build.ps1 -SignRelease`. The build looks up the stable .NET 10 patch and reads the version of the supplied frpc. It reuses existing component ZIPs and hashes, rejecting different content under the same version.
 
 Keep the three most recent stable releases in both `dist/client` and `dist/full`. Retain every dependency required by those releases in `dist/runtime` and `dist/frp`. The signed `dist/latest.json` points to the newest release. Update the allowlist in `.gitignore` and both README links. Publish identical files on GitHub and Gitee, with the catalog last. See [release signing and backup](docs/Signing.en.md).
