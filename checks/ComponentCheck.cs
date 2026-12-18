@@ -106,7 +106,7 @@ internal static partial class Checks
             $"full and split layouts match for all {all.Length} files");
 
         // Exercise the first split release, the last single-profile client and recent releases.
-        foreach (string version in new[] { "1.8.0", "1.8.1", "1.9.0", "1.9.1", "1.9.2", "1.9.3" })
+        foreach (string version in new[] { "1.8.0", "1.8.1", "1.9.0", "1.9.1", "1.9.2", "1.9.3", "1.9.4" })
         {
             if (index.Version <= Version.Parse(version)) continue;
             string original = TestArchive(workspace, $"full/FRPDeskLink-v{version}-full-win-x64.zip");

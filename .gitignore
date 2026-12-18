@@ -18,12 +18,12 @@ FRPDeskLink-Signing/
 /dist/*/*
 !/dist/runtime/dotnet-desktop-10.0.16-win-x64.zip
 !/dist/frp/frpc-0.68.1-win-x64.zip
-!/dist/client/FRPDeskLink-v1.9.2-win-x64.zip
-!/dist/full/FRPDeskLink-v1.9.2-full-win-x64.zip
 !/dist/client/FRPDeskLink-v1.9.3-win-x64.zip
 !/dist/full/FRPDeskLink-v1.9.3-full-win-x64.zip
 !/dist/client/FRPDeskLink-v1.9.4-win-x64.zip
 !/dist/full/FRPDeskLink-v1.9.4-full-win-x64.zip
+!/dist/client/FRPDeskLink-v1.9.5-win-x64.zip
+!/dist/full/FRPDeskLink-v1.9.5-full-win-x64.zip
 **/FrpcComponents/
 **/.FRPDeskLink-update-*/
 

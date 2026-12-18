@@ -308,7 +308,8 @@
           <TextBlock x:Name="LogCount" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#506984"/>
         </DockPanel>
         <DataGrid x:Name="LogGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserSortColumns="False"
-                  SelectionMode="Extended" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E6ECF3"
+                  SelectionMode="Extended" HeadersVisibility="Column" RowHeaderWidth="0" CanUserResizeRows="False"
+                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E6ECF3"
                   Background="White" BorderBrush="#D7E0EB" EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling" FontSize="13">
           <DataGrid.Columns>
             <DataGridTextColumn Header="{ui:Tr Time}" Binding="{Binding Time}" Width="126"/>

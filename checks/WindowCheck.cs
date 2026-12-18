@@ -46,6 +46,35 @@ internal static partial class WindowCheck
         Console.WriteLine($"PASS aligned navigation at {window.ActualWidth}x{window.ActualHeight} icon/label X={devices}");
     }
 
+    private static void CheckLogAlignment(DataGrid grid)
+    {
+        for (int i = 0; i < grid.Items.Count; i++)
+        {
+            if (grid.ItemContainerGenerator.ContainerFromIndex(i) is not DataGridRow row) continue;
+            var text = grid.Columns[0].GetCellContent(row);
+            if (ItemsControl.ContainerFromElement(null, text) is not DataGridCell cell ||
+                Math.Abs(cell.TranslatePoint(new Point(), row).X) > 0.5)
+                throw new Exception($"Log row {i} has a gutter before the timestamp");
+        }
+    }
+
+    private static void CheckLogScroll(DataGrid grid)
+    {
+        if (grid.RowHeaderWidth != 0 || grid.CanUserResizeRows)
+            throw new Exception("Recycled log rows can show a row header or resize grip");
+        grid.UpdateLayout();
+        foreach (int index in new[] { grid.Items.Count - 1, grid.Items.Count / 2, 0, grid.Items.Count - 2 })
+        {
+            grid.SelectedIndex = index;
+            grid.ScrollIntoView(grid.SelectedItem);
+            grid.UpdateLayout();
+            if (grid.ItemContainerGenerator.ContainerFromIndex(index) is not DataGridRow { IsSelected: true })
+                throw new Exception($"Selected log row {index} was not displayed");
+            CheckLogAlignment(grid);
+        }
+        Console.WriteLine($"PASS {Ui.Choice} aligned timestamps after scrolling through {grid.Items.Count} log rows");
+    }
+
     private static void CheckScale(MainWindow window, FrameworkElement content)
     {
         var page = (FrameworkElement)window.Content;
@@ -69,6 +98,7 @@ internal static partial class WindowCheck
                     throw new Exception($"DPI {scale} {content.Name} {size} {pos}");
                 if (content == window.Cards && (int)window.Cards.Tag != (size.Width > 900 ? 2 : 1))
                     throw new Exception("column count");
+                if (content == window.LogGrid) CheckLogAlignment(window.LogGrid);
                 var image = new RenderTargetBitmap((int)(size.Width * scale), (int)(size.Height * scale),
                     96 * scale, 96 * scale, PixelFormats.Pbgra32);
                 image.Render(surface);
@@ -301,6 +331,15 @@ internal static partial class WindowCheck
                     var lab = await AddProfile(runtime.Agent, "Office", new("LAB"));
                     var home = runtime.Agent.View().Profiles.Single(x => x.Alias == "Home").Id;
                     await Until(() => window.Cards.Items.Count == 2, "two independent cards");
+                    // Seed more than one encrypted page before activating the test server.
+                    if (!clearData)
+                    {
+                        var profile = new Storage(runtime.DataDirectory).LoadCatalog().Find(home)!;
+                        await using var history = new LogService(runtime.DataDirectory, 30);
+                        for (int i = 0; i < 180; i++)
+                            history.Record(profile, i % 5 == 0 ? EventCode.DesktopFailed : EventCode.PeerOnline,
+                                i % 5 == 0 ? Severity.Error : Severity.Info, i.ToString("X8"));
+                    }
                     static IEnumerable<Button> Buttons(DependencyObject parent)
                     {
                         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
@@ -317,8 +356,10 @@ internal static partial class WindowCheck
                     Capture("servers");
                     if (!clearData) CheckScale(window, window.Cards);
                     Click("LogsNav");
-                    await Until(() => window.LogGrid.Items.Count > 1 && window.LogsPage.IsVisible, "active server logs");
+                    await Until(() => window.LogGrid.Items.Count > (clearData ? 1 : 180) && window.LogsPage.IsVisible, "active server logs");
+                    if (!clearData) CheckLogScroll(window.LogGrid);
                     Capture("logs");
+                    if (!clearData) CheckScale(window, window.LogGrid);
                     window.LogServer.SelectedIndex = 2;
                     await Until(() => window.LogGrid.Items.Count > 0 && window.LogGrid.Items.Count < 3, "inactive server history");
                     window.Levels.SelectedIndex = 4;
@@ -361,7 +402,8 @@ internal static partial class WindowCheck
                     await Until(() => window.ServersPage.IsVisible && (int)window.Cards.Tag == 1, "single column at minimum width");
                     Capture("servers-minimum-en");
                     Click("LogsNav");
-                    await Until(() => window.LogsPage.IsVisible && window.LogGrid.Items.Count > 1, "logs in English");
+                    await Until(() => window.LogsPage.IsVisible && window.LogGrid.Items.Count > (clearData ? 1 : 180), "logs in English");
+                    if (!clearData) CheckLogScroll(window.LogGrid);
                     Capture("logs-minimum-en");
                     if (!clearData) CheckScale(window, window.LogGrid);
                     Click("DevicesNav");
